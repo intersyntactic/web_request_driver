@@ -81,7 +81,7 @@ sealed class Credential {
           refusedBecause: refusedBecause,
         ),
       {'kind': 'bearer-token', 'token': final String token}
-          when isBearerToken(token) =>
+          when isSendableToken(token) =>
         BearerToken(
           token: token,
           origins: origins,
@@ -150,11 +150,12 @@ sealed class Credential {
   }
 }
 
-/// Whether [token] has the form of a bearer token (RFC 6750, 2.1), so it
-/// can go in an authorization header as it is.
-bool isBearerToken(String token) => _b64token.hasMatch(token);
+/// Whether [token] is one word of visible ASCII, so `Bearer <token>` goes
+/// in an authorization header as it is. Looser than RFC 6750's form,
+/// since real tokens such as Meta's `app-id|app-secret` fall outside it.
+bool isSendableToken(String token) => _visibleAscii.hasMatch(token);
 
-final _b64token = RegExp(r'^[A-Za-z0-9\-._~+/]+=*$');
+final _visibleAscii = RegExp(r'^[\x21-\x7e]+$');
 
 /// OAuth 2's client-credentials grant: trades a client id and secret at
 /// [tokenUrl] for a bearer token, kept until shortly before it expires.

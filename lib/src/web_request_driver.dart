@@ -112,8 +112,13 @@ final class WebRequestDriver {
   static String _clip(String body) =>
       body.length <= 2000 ? body : '${body.substring(0, 2000)}…';
 
-  /// Shared by concurrent web requests, so a burst asks for one token, not many.
-  final _tokens = <SignIn, Future<_Token>>{};
+  /// Each sign-in's token, once issued. Only an issued token is kept, so a
+  /// fetch that failed is never what a later request finds.
+  final _tokens = <SignIn, _Token>{};
+
+  /// A token fetch under way, shared by concurrent web requests so a burst
+  /// asks for one token, not many; gone once it completes, however it does.
+  final _fetching = <SignIn, Future<_Token>>{};
 
   static Future<ServerSocket> _bind(File socket) async {
     final address = InternetAddress(
@@ -237,10 +242,6 @@ final class WebRequestDriver {
       );
     }
 
-    if (_unsendableHeader(request.headers) case final name?) {
-      return NothingRan('header $name cannot be sent over HTTP');
-    }
-
     final signedHeaders = {...request.headers};
     if (credential != null) {
       try {
@@ -251,6 +252,10 @@ final class WebRequestDriver {
       } on _TokenRefused catch (e) {
         return NothingRan('$signIn: $e');
       }
+    }
+    // The signed set holds every header a hop sends, the sign-in's too.
+    if (_unsendableHeader(signedHeaders) case final name?) {
+      return NothingRan('header $name cannot be sent over HTTP');
     }
 
     // A redirect is followed only for a GET, which changes nothing, so
@@ -434,21 +439,21 @@ final class WebRequestDriver {
       case BearerToken(:final authorization):
         return authorization;
       case ClientCredentials():
-        final cached = _tokens[signIn];
-        if (cached != null) {
-          final token = await cached;
-          if (_now().isBefore(token.until)) return 'Bearer ${token.value}';
-          if (identical(_tokens[signIn], cached)) _tokens.remove(signIn);
+        if (_tokens[signIn] case final token?
+            when _now().isBefore(token.until)) {
+          return 'Bearer ${token.value}';
         }
-        final fetching = _tokens[signIn] ??= _clientCredentialsToken(
-          credential,
-        );
-        try {
-          return 'Bearer ${(await fetching).value}';
-        } on _TokenRefused {
-          if (identical(_tokens[signIn], fetching)) _tokens.remove(signIn);
-          rethrow;
-        }
+        final token = await (_fetching[signIn] ??= _fetch(signIn, credential));
+        return 'Bearer ${token.value}';
+    }
+  }
+
+  /// [app]'s token, kept for [signIn] once issued.
+  Future<_Token> _fetch(SignIn signIn, ClientCredentials app) async {
+    try {
+      return _tokens[signIn] = await _clientCredentialsToken(app);
+    } finally {
+      _fetching.remove(signIn);
     }
   }
 
@@ -483,7 +488,7 @@ final class WebRequestDriver {
     }
     return switch (_json(body)) {
       {'access_token': final String value, 'expires_in': final int seconds}
-          when isBearerToken(value) =>
+          when isSendableToken(value) && seconds > 0 =>
         _Token(
           value,
           _now().add(
@@ -496,7 +501,7 @@ final class WebRequestDriver {
   }
 
   /// Longer than any token service issues, and short enough that
-  /// `DateTime.add` can't overflow on it.
+  /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
   static const _longestTokenLife = 24 * 60 * 60;
 
   /// The first of [headers] whose name is not an HTTP token (RFC 9110,

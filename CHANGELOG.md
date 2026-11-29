@@ -9,10 +9,14 @@
   every request in flight.
 - A request that is not exact UTF-8 is `NothingRan`, not carried out with
   the bad bytes replaced.
-- A bearer token, from its file or from a token service, must have a bearer
-  token's form (RFC 6750), so it can go in a header as it is. A token
-  lifetime is kept to at most a day, so a huge `expires_in` can't overflow
-  the clock.
+- A bearer token, from its file or from a token service, must be one word
+  of visible ASCII, so it can go in a header as it is. Every header sent,
+  the sign-in's `authorization` among them, is checked before anything
+  goes out. A token lifetime must be positive and is kept to at most a
+  day, so `expires_in` can't overflow the clock.
+- Only an issued token is kept. A token fetch that failed in a way nobody
+  foresaw no longer stays cached, failing every later request under that
+  sign-in until the driver restarted.
 - Any other error while carrying out a request is answered as
   `StoppedPartway` with nothing known done, and logged by its type alone,
   since its message can hold a header's value.

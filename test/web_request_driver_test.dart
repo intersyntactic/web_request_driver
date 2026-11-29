@@ -251,6 +251,56 @@ void main() {
     expect((out as NothingRan).why, 'some-bot: token: unreadable reply');
   });
 
+  test(
+    'refuses a token lifetime that is not ahead, then fetches again',
+    () async {
+      var replies = [
+        '{"access_token":"t","expires_in":-9000000000000}',
+        '{"access_token":"t","expires_in":3600}',
+      ];
+      final d = await startDriver(
+        {bot: app},
+        now: () => clock,
+        http: (_, url, _, _, _) async {
+          if (url.host != 'auth.example') return answer(201, reply);
+          final next = replies.first;
+          replies = replies.skip(1).toList();
+          return answer(200, next);
+        },
+      );
+      final first = await d.carryOutWebRequest(post(signIn: bot));
+      expect((first as NothingRan).why, 'some-bot: token: unreadable reply');
+      expect(
+        await d.carryOutWebRequest(post(signIn: bot)),
+        isA<Ran<WebResponse>>(),
+      );
+    },
+  );
+
+  // A failure must not stay where a later request finds it: once it did,
+  // the sign-in failed every request until the driver restarted.
+  test('a token fetch that fails unforeseen is not kept', () async {
+    var fetches = 0;
+    final d = await startDriver(
+      {bot: app},
+      now: () => clock,
+      log: (_) {},
+      http: (_, url, _, _, _) async {
+        if (url.host != 'auth.example') return answer(201, reply);
+        if (fetches++ == 0) throw StateError('unforeseen');
+        return answer(200, '{"access_token":"t","expires_in":3600}');
+      },
+    );
+    expect(
+      await d.carryOutWebRequest(post(signIn: bot)),
+      isA<StoppedPartway<WebResponse>>(),
+    );
+    expect(
+      await d.carryOutWebRequest(post(signIn: bot)),
+      isA<Ran<WebResponse>>(),
+    );
+  });
+
   test('a token the sign-in service refuses is a refusal', () async {
     final d = await startDriver({
       bot: app,
@@ -748,6 +798,15 @@ void main() {
       expect(c.origins, hasLength(2));
     });
 
+    // RFC 6750's token form would refuse this, and a credential file
+    // holding one would stop the driver starting.
+    test("reads a token outside RFC 6750's form, such as Meta's", () {
+      final c = Credential.parse(
+        jsonEncode({...bearerFile, 'token': '1234567890|aBc-dEf_g'}),
+      );
+      expect((c as BearerToken).authorization, 'Bearer 1234567890|aBc-dEf_g');
+    });
+
     for (final (why, broken) in [
       ('no token', {...bearerFile}..remove('token')),
       ('an empty token', {...bearerFile, 'token': ''}),
@@ -870,6 +929,24 @@ void main() {
       );
       expect((out as Ran<WebResponse>).output.created, 'wamid.X');
       expect(calls.single.headers['authorization'], 'Bearer t0p-secret');
+    });
+
+    test('refuses a token built in code that HTTP cannot carry', () async {
+      final d = await startDriver(
+        {
+          claude: BearerToken(token: 't0p\r\nsecret', origins: {graph}),
+        },
+        http: (method, url, headers, body, _) async {
+          calls.add((method: method, url: url, headers: headers));
+          return answer(200, '{}');
+        },
+      );
+      final out = await d.carryOutWebRequest(to('/v27.0/123/messages'));
+      expect(
+        (out as NothingRan).why,
+        'header authorization cannot be sent over HTTP',
+      );
+      expect(calls, isEmpty);
     });
 
     test("names Meta's numeric error code as the refusal's word", () async {
