@@ -209,6 +209,48 @@ void main() {
     },
   );
 
+  test('keeps a token whose lifetime is past any date for a day', () async {
+    final d = await startDriver(
+      {bot: app},
+      now: () => clock,
+      http: (_, url, _, _, _) async {
+        calls.add((method: 'POST', url: url, headers: const {}));
+        return url.host == 'auth.example'
+            // Fits a Duration, but is past the last date a DateTime holds.
+            ? answer(200, '{"access_token":"t","expires_in":9000000000000}')
+            : answer(201, reply);
+      },
+    );
+    expect(
+      await d.carryOutWebRequest(post(signIn: bot)),
+      isA<Ran<WebResponse>>(),
+    );
+    clock = clock.add(const Duration(hours: 23));
+    await d.carryOutWebRequest(post(signIn: bot));
+    expect(tokenCalls(), hasLength(1));
+    clock = clock.add(const Duration(hours: 1));
+    expect(
+      await d.carryOutWebRequest(post(signIn: bot)),
+      isA<Ran<WebResponse>>(),
+    );
+    expect(tokenCalls(), hasLength(2));
+  });
+
+  test('refuses an issued token that could not go in a header', () async {
+    final d = await startDriver(
+      {bot: app},
+      http: (_, _, _, _, _) async => answer(
+        200,
+        jsonEncode({
+          'access_token': 'tok\r\nx-injected: 1',
+          'expires_in': 3600,
+        }),
+      ),
+    );
+    final out = await d.carryOutWebRequest(post(signIn: bot));
+    expect((out as NothingRan).why, 'some-bot: token: unreadable reply');
+  });
+
   test('a token the sign-in service refuses is a refusal', () async {
     final d = await startDriver({
       bot: app,
@@ -709,6 +751,8 @@ void main() {
     for (final (why, broken) in [
       ('no token', {...bearerFile}..remove('token')),
       ('an empty token', {...bearerFile, 'token': ''}),
+      ('a token with a line break', {...bearerFile, 'token': 't0p-secret\n'}),
+      ('a token with a space', {...bearerFile, 'token': 't0p-secret x'}),
       (
         'pins that are not an object',
         {...bearerFile, 'pathPrefixes': <String>[]},

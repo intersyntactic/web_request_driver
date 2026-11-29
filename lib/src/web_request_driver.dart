@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -158,18 +159,42 @@ final class WebRequestDriver {
       } else {
         final GrantedRequest decoded;
         try {
+          // Strict: a request is carried out exactly as the airlock wrote
+          // it, or not at all.
           decoded = decodeGrantedRequest(
-            jsonDecode(utf8.decode(request.takeBytes(), allowMalformed: true)),
+            jsonDecode(utf8.decode(request.takeBytes())),
           );
         } on FormatException catch (e) {
           await _answer(socket, NothingRan('not a request: ${e.message}'));
           return;
         }
-        outcome = await _carryOut(decoded);
+        outcome = await _carryOutAnswering(decoded);
       }
       await _answer(socket, outcome);
     } on SocketException {
       socket.destroy();
+    } on Object catch (e, stack) {
+      // Uncaught, one connection's error would end the process and every
+      // request in flight with it.
+      _log('dropped a connection: ${e.runtimeType}\n$stack');
+      socket.destroy();
+    }
+  }
+
+  /// [_carryOut], or for an error it did not foresee, a stop whose effect
+  /// is unknown. Only the error's type is logged: its message can hold a
+  /// header's value, the sign-in's among them.
+  Future<Outcome<WebResponse>> _carryOutAnswering(
+    GrantedRequest granted,
+  ) async {
+    try {
+      return await _carryOut(granted);
+    } on Object catch (e, stack) {
+      _log('failed carrying out a request: ${e.runtimeType}\n$stack');
+      return StoppedPartway(
+        why: 'the driver failed: ${e.runtimeType}',
+        done: null,
+      );
     }
   }
 
@@ -210,6 +235,10 @@ final class WebRequestDriver {
         '$signIn reaches only ${_pins(credential, request.origin)} '
         'on ${request.origin}',
       );
+    }
+
+    if (_unsendableHeader(request.headers) case final name?) {
+      return NothingRan('header $name cannot be sent over HTTP');
     }
 
     final signedHeaders = {...request.headers};
@@ -453,14 +482,37 @@ final class WebRequestDriver {
       );
     }
     return switch (_json(body)) {
-      {'access_token': final String value, 'expires_in': final int seconds} =>
+      {'access_token': final String value, 'expires_in': final int seconds}
+          when isBearerToken(value) =>
         _Token(
           value,
-          _now().add(Duration(seconds: seconds) - const Duration(minutes: 5)),
+          _now().add(
+            Duration(seconds: min(seconds, _longestTokenLife)) -
+                const Duration(minutes: 5),
+          ),
         ),
       _ => throw _TokenRefused('token: unreadable reply'),
     };
   }
+
+  /// Longer than any token service issues, and short enough that
+  /// `DateTime.add` can't overflow on it.
+  static const _longestTokenLife = 24 * 60 * 60;
+
+  /// The first of [headers] whose name is not an HTTP token (RFC 9110,
+  /// 5.6.2) or whose value holds more than visible ASCII, space and tab,
+  /// which `dart:io` refuses to send; null when every one can be sent.
+  static String? _unsendableHeader(Map<String, String> headers) {
+    for (final MapEntry(:key, :value) in headers.entries) {
+      if (!_headerName.hasMatch(key) || !_headerValue.hasMatch(value)) {
+        return key;
+      }
+    }
+    return null;
+  }
+
+  static final _headerName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
+  static final _headerValue = RegExp(r'^[\t\x20-\x7e]*$');
 
   /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
   /// protocol's own, so every token service gives it.

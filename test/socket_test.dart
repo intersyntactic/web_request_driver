@@ -79,15 +79,17 @@ void main() {
     addTearDown(driver.close);
   }
 
-  Future<String> raw(String request) async {
+  Future<String> rawBytes(List<int> request) async {
     final s = await Socket.connect(
       InternetAddress(socket.path, type: InternetAddressType.unix),
       0,
     );
-    s.add(utf8.encode(request));
+    s.add(request);
     await s.close();
     return (await utf8.decoder.bind(s).join()).trim();
   }
+
+  Future<String> raw(String request) => rawBytes(utf8.encode(request));
 
   test('carries out a request from its caller, and answers it', () async {
     await start();
@@ -255,6 +257,72 @@ void main() {
       expect(answer, startsWith(nothingRan));
     }
     expect(sent, isEmpty);
+  });
+
+  // dart:io throws on these as it sets the header, after the connection
+  // is open; uncaught, that ended the driver.
+  test('refuses a header HTTP cannot carry, sending nothing', () async {
+    await start();
+    for (final headers in [
+      {'x-a': 'café'},
+      {'x-a': 'one\r\nx-b: two'},
+      {'bad name': 'v'},
+    ]) {
+      final answer = await raw(
+        jsonEncode({
+          'origin': 'https://api.example',
+          'method': 'get',
+          'path': '',
+          'grantedPathPrefix': '/',
+          'signIn': 'some-bot',
+          'headers': headers,
+        }),
+      );
+      expect(answer, startsWith(nothingRan));
+      expect(answer, contains('cannot be sent'));
+    }
+    expect(sent, isEmpty);
+  });
+
+  test('refuses a request that is not UTF-8', () async {
+    await start();
+    final answer = await rawBytes([
+      ...utf8.encode(
+        '{"origin":"https://api.example","method":"get","path":"",'
+        '"grantedPathPrefix":"/","headers":{"x-a":"',
+      ),
+      0xff,
+      ...utf8.encode('"}}'),
+    ]);
+    expect(answer, startsWith(nothingRan));
+    expect(sent, isEmpty);
+  });
+
+  test('answers an error it did not foresee, and keeps serving', () async {
+    final lines = <String>[];
+    var calls = 0;
+    final driver = await WebRequestDriver.start(
+      {bot: token},
+      caller: me,
+      socket: socket,
+      log: lines.add,
+      http: (method, url, headers, body, maxBytes) async {
+        if (calls++ == 0) throw StateError('saw ${headers['authorization']}');
+        return echo(method, url, headers, body, maxBytes);
+      },
+    );
+    addTearDown(driver.close);
+    final caller = CallerOverSocket(socket);
+    final request = grantedWholeSite(
+      ProposedRequest(api, path: WebPath.parse('/x')!, signIn: bot),
+    );
+    final failed = await caller.carryOutWebRequest(request);
+    // It may have gone out before the error, so what it did is not known.
+    expect((failed as StoppedPartway<WebResponse>).done, isNull);
+    expect(failed.why, isNot(contains('t0ken')));
+    expect(lines.join('\n'), contains('StateError'));
+    expect(lines.join('\n'), isNot(contains('t0ken')));
+    expect(await caller.carryOutWebRequest(request), isA<Ran<WebResponse>>());
   });
 
   test('refuses a request too large to be one', () async {

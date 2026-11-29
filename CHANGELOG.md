@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.2
+
+- Every request gets an answer, and none ends the driver. A header whose
+  name is not an HTTP token, or whose value holds more than visible ASCII,
+  space and tab, is `NothingRan` before anything is sent. dart:io threw on
+  one as it set the header, and the uncaught error ended the process and
+  every request in flight.
+- A request that is not exact UTF-8 is `NothingRan`, not carried out with
+  the bad bytes replaced.
+- A bearer token, from its file or from a token service, must have a bearer
+  token's form (RFC 6750), so it can go in a header as it is. A token
+  lifetime is kept to at most a day, so a huge `expires_in` can't overflow
+  the clock.
+- Any other error while carrying out a request is answered as
+  `StoppedPartway` with nothing known done, and logged by its type alone,
+  since its message can hold a header's value.
+
 ## 0.15.1
 
 - is_web_request_vocabulary ^0.1.1. A request naming one header twice,

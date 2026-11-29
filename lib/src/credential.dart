@@ -81,7 +81,7 @@ sealed class Credential {
           refusedBecause: refusedBecause,
         ),
       {'kind': 'bearer-token', 'token': final String token}
-          when token.isNotEmpty =>
+          when isBearerToken(token) =>
         BearerToken(
           token: token,
           origins: origins,
@@ -149,6 +149,12 @@ sealed class Credential {
     return uri;
   }
 }
+
+/// Whether [token] has the form of a bearer token (RFC 6750, 2.1), so it
+/// can go in an authorization header as it is.
+bool isBearerToken(String token) => _b64token.hasMatch(token);
+
+final _b64token = RegExp(r'^[A-Za-z0-9\-._~+/]+=*$');
 
 /// OAuth 2's client-credentials grant: trades a client id and secret at
 /// [tokenUrl] for a bearer token, kept until shortly before it expires.
