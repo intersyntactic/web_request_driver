@@ -277,6 +277,28 @@ void main() {
     },
   );
 
+  test('refuses an unsendable header before fetching a token', () async {
+    final d = await startDriver(
+      {bot: app},
+      http: (method, url, headers, _, _) async {
+        calls.add((method: method, url: url, headers: headers));
+        return answer(500, '{}');
+      },
+    );
+    final out = await d.carryOutWebRequest(
+      grantedWholeSite(
+        ProposedRequest(
+          api,
+          path: WebPath.parse('/v3/things')!,
+          signIn: bot,
+          headers: {'x-a': 'café'},
+        ),
+      ),
+    );
+    expect((out as NothingRan).why, 'header x-a cannot be sent over HTTP');
+    expect(calls, isEmpty);
+  });
+
   // A failure must not stay where a later request finds it: once it did,
   // the sign-in failed every request until the driver restarted.
   test('a token fetch that fails unforeseen is not kept', () async {

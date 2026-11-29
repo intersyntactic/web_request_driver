@@ -184,6 +184,11 @@ final class WebRequestDriver {
         } on FormatException catch (e) {
           await _answer(socket, NothingRan('not a request: ${e.message}'));
           return;
+        } on Object catch (e) {
+          // Nothing is sent before a request is read, so any failure here
+          // is answered as nothing ran.
+          await _answer(socket, NothingRan('not a request: ${e.runtimeType}'));
+          return;
         }
         outcome = await _carryOutAnswering(decoded);
       }
@@ -254,13 +259,22 @@ final class WebRequestDriver {
       );
     }
 
+    // Before any token is fetched for a request that could not go out.
+    if (_unsendableHeader(request.headers) case final name?) {
+      return NothingRan('header $name cannot be sent over HTTP');
+    }
+
     final signedHeaders = {...request.headers};
     if (credential != null) {
       try {
-        signedHeaders['authorization'] = await _authorization(
-          signIn!,
-          credential,
-        );
+        final authorization = await _authorization(signIn!, credential);
+        // A credential built in code, not parsed, can hold any text.
+        if (_unsendableHeader({'authorization': authorization}) != null) {
+          return const NothingRan(
+            'header authorization cannot be sent over HTTP',
+          );
+        }
+        signedHeaders['authorization'] = authorization;
       } on _TokenRefused catch (e) {
         return NothingRan('$signIn: $e');
       } on Object catch (e, stack) {
@@ -269,10 +283,6 @@ final class WebRequestDriver {
         _log('failed getting a token: ${e.runtimeType}\n$stack');
         return NothingRan('$signIn: token: failed (${e.runtimeType})');
       }
-    }
-    // The signed set holds every header a hop sends, the sign-in's too.
-    if (_unsendableHeader(signedHeaders) case final name?) {
-      return NothingRan('header $name cannot be sent over HTTP');
     }
 
     // A redirect is followed only for a GET, which changes nothing, so

@@ -294,7 +294,10 @@ void main() {
       0xff,
       ...utf8.encode('"}}'),
     ]);
+    // Refused as unreadable, not as the header a lenient decode would
+    // have made of the byte.
     expect(answer, startsWith(nothingRan));
+    expect(answer, contains('not a request'));
     expect(sent, isEmpty);
   });
 
