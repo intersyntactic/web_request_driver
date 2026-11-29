@@ -325,6 +325,20 @@ void main() {
     expect(await caller.carryOutWebRequest(request), isA<Ran<WebResponse>>());
   });
 
+  test('a log that throws changes no answer', () async {
+    await start(log: (_) => throw StateError('log closed'));
+    final caller = CallerOverSocket(socket);
+    // A 2xx writes a log line; so does a refusal from the site.
+    for (final path in ['/x', '/refuse']) {
+      final out = await caller.carryOutWebRequest(
+        grantedWholeSite(
+          ProposedRequest(api, path: WebPath.parse(path)!, signIn: bot),
+        ),
+      );
+      expect(out, isA<Ran<WebResponse>>());
+    }
+  });
+
   test('refuses a request too large to be one', () async {
     await start();
     final answer = await raw('x' * (WebRequestDriver.maxRequest + 1));

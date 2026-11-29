@@ -17,9 +17,12 @@
 - Only an issued token is kept. A token fetch that failed in a way nobody
   foresaw no longer stays cached, failing every later request under that
   sign-in until the driver restarted.
-- Any other error while carrying out a request is answered as
-  `StoppedPartway` with nothing known done, and logged by its type alone,
-  since its message can hold a header's value.
+- Any other error while getting a token is `NothingRan`, since the request
+  itself was never sent. Any other error after that is answered as
+  `StoppedPartway` with nothing known done. Both are logged by type alone,
+  since an error's message can hold a header's value.
+- A log that throws changes no answer: a line that can't be written is
+  dropped.
 
 ## 0.15.1
 

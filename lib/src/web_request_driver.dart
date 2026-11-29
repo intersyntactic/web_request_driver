@@ -70,7 +70,7 @@ final class WebRequestDriver {
       maxBodyBytes,
       http ?? httpCall,
       now ?? DateTime.now,
-      log ?? _silent,
+      _neverThrowing(log ?? _silent),
       SocketUserCheck.only(caller, reader: socketUserReader),
       socket,
       await _bind(socket),
@@ -107,6 +107,18 @@ final class WebRequestDriver {
   final void Function(String line) _log;
 
   static void _silent(String _) {}
+
+  /// [log], unable to throw: a line that can't be written must not change
+  /// what a caller is answered, nor end the driver.
+  static void Function(String line) _neverThrowing(
+    void Function(String line) log,
+  ) => (line) {
+    try {
+      log(line);
+    } on Object {
+      // Dropped: a log that can't be written has nowhere to say so.
+    }
+  };
 
   /// Enough of a body to say why; an error page can run to megabytes.
   static String _clip(String body) =>
@@ -251,6 +263,11 @@ final class WebRequestDriver {
         );
       } on _TokenRefused catch (e) {
         return NothingRan('$signIn: $e');
+      } on Object catch (e, stack) {
+        // Before the request itself, so nothing of it was sent. Only the
+        // type is logged, as in _carryOutAnswering.
+        _log('failed getting a token: ${e.runtimeType}\n$stack');
+        return NothingRan('$signIn: token: failed (${e.runtimeType})');
       }
     }
     // The signed set holds every header a hop sends, the sign-in's too.

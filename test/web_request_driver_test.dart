@@ -285,16 +285,19 @@ void main() {
       {bot: app},
       now: () => clock,
       log: (_) {},
-      http: (_, url, _, _, _) async {
-        if (url.host != 'auth.example') return answer(201, reply);
+      http: (method, url, headers, _, _) async {
+        if (url.host != 'auth.example') {
+          calls.add((method: method, url: url, headers: headers));
+          return answer(201, reply);
+        }
         if (fetches++ == 0) throw StateError('unforeseen');
         return answer(200, '{"access_token":"t","expires_in":3600}');
       },
     );
-    expect(
-      await d.carryOutWebRequest(post(signIn: bot)),
-      isA<StoppedPartway<WebResponse>>(),
-    );
+    // The request itself was never sent, so nothing ran.
+    final failed = await d.carryOutWebRequest(post(signIn: bot));
+    expect((failed as NothingRan).why, 'some-bot: token: failed (StateError)');
+    expect(calls, isEmpty);
     expect(
       await d.carryOutWebRequest(post(signIn: bot)),
       isA<Ran<WebResponse>>(),
