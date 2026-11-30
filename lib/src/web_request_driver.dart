@@ -286,14 +286,12 @@ final class WebRequestDriver {
     final signedHeaders = {...sent};
     if (credential != null) {
       try {
-        final authorization = await _authorization(signIn!, credential);
-        // A credential built in code, not parsed, can hold any text.
-        if (_unsendableValue({'authorization': authorization}) != null) {
-          return const NothingRan(
-            'header authorization cannot be sent over HTTP',
-          );
-        }
-        signedHeaders['authorization'] = authorization;
+        // Sendable as it is: a token comes only from Credential.parse or a
+        // token service's reply, and both refuse one that isn't.
+        signedHeaders['authorization'] = await _authorization(
+          signIn!,
+          credential,
+        );
       } on _TokenRefused catch (e) {
         return NothingRan('$signIn: $e');
       } on Object catch (e, stack) {
@@ -640,7 +638,12 @@ Future<HttpResult> httpCall(
   int maxBytes,
 ) async {
   const quiet = Duration(seconds: 10);
-  final client = HttpClient()..connectionTimeout = quiet;
+  final client = HttpClient()
+    ..connectionTimeout = quiet
+    // Never a proxy the environment names (`https_proxy` and the like): a
+    // route nobody decided. A deployment that needs one passes its own
+    // HttpCall to the driver.
+    ..findProxy = (_) => 'DIRECT';
   try {
     final req = await client.openUrl(method.http, url)
       ..followRedirects = false;

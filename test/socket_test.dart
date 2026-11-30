@@ -12,11 +12,14 @@ import 'start_driver.dart';
 
 final api = Origin.parse('https://api.example')!;
 final bot = SignIn.parse('some-bot')!;
-final token = BearerToken(
-  token: 't0ken',
-  origins: {api},
-  created: ReplyField.parse('id'),
-  refusedBecause: ReplyField.parse('error.code'),
+final token = Credential.parse(
+  jsonEncode({
+    'kind': 'bearer-token',
+    'token': 't0ken',
+    'origins': ['$api'],
+    'created': 'id',
+    'refusedBecause': 'error.code',
+  }),
 );
 
 /// How a refusal before anything was sent starts on the wire.

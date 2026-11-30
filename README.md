@@ -94,7 +94,12 @@ in that directory. This package never reads the environment.
 | `bearer-token` | the bearer token it holds, issued ahead of time and never refreshed | `token` |
 
 Every kind also takes `origins`, the only sites the sign-in is ever shown
-to, and two optional reply fields, each a path of keys such as `error.code`
+to, each https, since the secret travels there. A `Credential` comes only
+from its file, through `Credential.parse`, and its sites and pins can't
+be changed once read. The driver connects to every site directly, never
+through a proxy that `http_proxy` or `https_proxy` names; a deployment
+that needs a proxy passes its own `HttpCall`. Every kind also takes two
+optional reply fields, each a path of keys such as `error.code`
 or `messages.0.id` (a number indexes a list): `created`, naming what a 2xx
 reply made, and `refusedBecause`, naming why a non-2xx reply refused. Either
 reads text, or a whole number as its digits.

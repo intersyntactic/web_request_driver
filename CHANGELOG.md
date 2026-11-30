@@ -14,6 +14,17 @@
   trims it, so the value checked would not be the value sent.
 - `HttpCall` and `httpCall` take a `Method`, not a `String`, so a method
   the vocabulary doesn't name can't be sent.
+- Every site a sign-in is shown to must be https; a credential file
+  naming an http one fails to load. A bearer could go to an http origin in
+  the clear, and through any proxy on the way.
+- The driver connects directly, never through a proxy the environment
+  names (`http_proxy`, `https_proxy`). dart:io's default followed them, so
+  a variable in the unit's environment chose the route a secret took.
+- `Credential`, `ClientCredentials` and `BearerToken` have no public
+  constructors: `Credential.parse` is the only way in, so every rule it
+  checks holds. Their sites and pins are unmodifiable copies. The driver
+  no longer re-checks a sign-in's `authorization` value, since no
+  credential can hold one that can't be sent.
 
 ## 0.15.2
 

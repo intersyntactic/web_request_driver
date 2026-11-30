@@ -73,4 +73,42 @@ void main() {
     expect(r.status, 200);
     expect(utf8.decode(r.body!), 'answered');
   });
+
+  // As if `http_proxy` named a proxy: dart:io's default would send the
+  // request, bearer and all, through it.
+  test('never goes through a proxy the environment names', () async {
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final reachedProxy = <String>[];
+    proxy.listen((r) async {
+      await r.drain<void>();
+      reachedProxy.add('${r.method} ${r.uri}');
+      await r.response.close();
+    });
+    final before = HttpOverrides.current;
+    HttpOverrides.global = _ProxyFromEnvironment('127.0.0.1:${proxy.port}');
+    addTearDown(() async {
+      HttpOverrides.global = before;
+      await proxy.close(force: true);
+    });
+    final r = await httpCall(
+      Method.post,
+      url(''),
+      {'authorization': 'Bearer token'},
+      'body',
+      1 << 20,
+    );
+    expect(utf8.decode(r.body!), 'answered');
+    expect(reachedProxy, isEmpty);
+  });
+}
+
+/// The environment's proxy, as dart:io would read it from `http_proxy`.
+final class _ProxyFromEnvironment extends HttpOverrides {
+  _ProxyFromEnvironment(this._proxy);
+
+  final String _proxy;
+
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'PROXY $_proxy';
 }
