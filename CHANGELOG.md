@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.15.2
+
+- Every request gets an answer, and none ends the driver. A header whose
+  name is not an HTTP token, or whose value holds more than visible ASCII,
+  space and tab, is `NothingRan` before anything is sent. dart:io threw on
+  one as it set the header, and the uncaught error ended the process and
+  every request in flight.
+- A request that is not exact UTF-8 is `NothingRan`, not carried out with
+  the bad bytes replaced.
+- A bearer token, from its file or from a token service, must be one word
+  of visible ASCII, so it can go in a header as it is. Every header sent,
+  the sign-in's `authorization` among them, is checked before anything
+  goes out. A token lifetime must be positive and is kept to at most a
+  day, so `expires_in` can't overflow the clock.
+- Only an issued token is kept. A token fetch that failed in a way nobody
+  foresaw no longer stays cached, failing every later request under that
+  sign-in until the driver restarted.
+- Any other error while getting a token is `NothingRan`, since the request
+  itself was never sent. Any other error after that is answered as
+  `StoppedPartway` with nothing known done. Both are logged by type alone,
+  since an error's message can hold a header's value.
+- A log that throws changes no answer: a line that can't be written is
+  dropped.
+
 ## 0.15.1
 
 - is_web_request_vocabulary ^0.1.1. A request naming one header twice,

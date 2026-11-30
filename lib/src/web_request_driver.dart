@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -69,7 +70,7 @@ final class WebRequestDriver {
       maxBodyBytes,
       http ?? httpCall,
       now ?? DateTime.now,
-      log ?? _silent,
+      _neverThrowing(log ?? _silent),
       SocketUserCheck.only(caller, reader: socketUserReader),
       socket,
       await _bind(socket),
@@ -107,12 +108,29 @@ final class WebRequestDriver {
 
   static void _silent(String _) {}
 
+  /// [log], unable to throw: a line that can't be written must not change
+  /// what a caller is answered, nor end the driver.
+  static void Function(String line) _neverThrowing(
+    void Function(String line) log,
+  ) => (line) {
+    try {
+      log(line);
+    } on Object {
+      // Dropped: a log that can't be written has nowhere to say so.
+    }
+  };
+
   /// Enough of a body to say why; an error page can run to megabytes.
   static String _clip(String body) =>
       body.length <= 2000 ? body : '${body.substring(0, 2000)}…';
 
-  /// Shared by concurrent web requests, so a burst asks for one token, not many.
-  final _tokens = <SignIn, Future<_Token>>{};
+  /// Each sign-in's token, once issued. Only an issued token is kept, so a
+  /// fetch that failed is never what a later request finds.
+  final _tokens = <SignIn, _Token>{};
+
+  /// A token fetch under way, shared by concurrent web requests so a burst
+  /// asks for one token, not many; gone once it completes, however it does.
+  final _fetching = <SignIn, Future<_Token>>{};
 
   static Future<ServerSocket> _bind(File socket) async {
     final address = InternetAddress(
@@ -158,18 +176,47 @@ final class WebRequestDriver {
       } else {
         final GrantedRequest decoded;
         try {
+          // Strict: a request is carried out exactly as the airlock wrote
+          // it, or not at all.
           decoded = decodeGrantedRequest(
-            jsonDecode(utf8.decode(request.takeBytes(), allowMalformed: true)),
+            jsonDecode(utf8.decode(request.takeBytes())),
           );
         } on FormatException catch (e) {
           await _answer(socket, NothingRan('not a request: ${e.message}'));
           return;
+        } on Object catch (e) {
+          // Nothing is sent before a request is read, so any failure here
+          // is answered as nothing ran.
+          await _answer(socket, NothingRan('not a request: ${e.runtimeType}'));
+          return;
         }
-        outcome = await _carryOut(decoded);
+        outcome = await _carryOutAnswering(decoded);
       }
       await _answer(socket, outcome);
     } on SocketException {
       socket.destroy();
+    } on Object catch (e, stack) {
+      // Uncaught, one connection's error would end the process and every
+      // request in flight with it.
+      _log('dropped a connection: ${e.runtimeType}\n$stack');
+      socket.destroy();
+    }
+  }
+
+  /// [_carryOut], or for an error it did not foresee, a stop whose effect
+  /// is unknown. Only the error's type is logged: its message can hold a
+  /// header's value, the sign-in's among them.
+  Future<Outcome<WebResponse>> _carryOutAnswering(
+    GrantedRequest granted,
+  ) async {
+    try {
+      return await _carryOut(granted);
+    } on Object catch (e, stack) {
+      _log('failed carrying out a request: ${e.runtimeType}\n$stack');
+      return StoppedPartway(
+        why: 'the driver failed: ${e.runtimeType}',
+        done: null,
+      );
     }
   }
 
@@ -212,15 +259,29 @@ final class WebRequestDriver {
       );
     }
 
+    // Before any token is fetched for a request that could not go out.
+    if (_unsendableHeader(request.headers) case final name?) {
+      return NothingRan('header $name cannot be sent over HTTP');
+    }
+
     final signedHeaders = {...request.headers};
     if (credential != null) {
       try {
-        signedHeaders['authorization'] = await _authorization(
-          signIn!,
-          credential,
-        );
+        final authorization = await _authorization(signIn!, credential);
+        // A credential built in code, not parsed, can hold any text.
+        if (_unsendableHeader({'authorization': authorization}) != null) {
+          return const NothingRan(
+            'header authorization cannot be sent over HTTP',
+          );
+        }
+        signedHeaders['authorization'] = authorization;
       } on _TokenRefused catch (e) {
         return NothingRan('$signIn: $e');
+      } on Object catch (e, stack) {
+        // Before the request itself, so nothing of it was sent. Only the
+        // type is logged, as in _carryOutAnswering.
+        _log('failed getting a token: ${e.runtimeType}\n$stack');
+        return NothingRan('$signIn: token: failed (${e.runtimeType})');
       }
     }
 
@@ -405,21 +466,21 @@ final class WebRequestDriver {
       case BearerToken(:final authorization):
         return authorization;
       case ClientCredentials():
-        final cached = _tokens[signIn];
-        if (cached != null) {
-          final token = await cached;
-          if (_now().isBefore(token.until)) return 'Bearer ${token.value}';
-          if (identical(_tokens[signIn], cached)) _tokens.remove(signIn);
+        if (_tokens[signIn] case final token?
+            when _now().isBefore(token.until)) {
+          return 'Bearer ${token.value}';
         }
-        final fetching = _tokens[signIn] ??= _clientCredentialsToken(
-          credential,
-        );
-        try {
-          return 'Bearer ${(await fetching).value}';
-        } on _TokenRefused {
-          if (identical(_tokens[signIn], fetching)) _tokens.remove(signIn);
-          rethrow;
-        }
+        final token = await (_fetching[signIn] ??= _fetch(signIn, credential));
+        return 'Bearer ${token.value}';
+    }
+  }
+
+  /// [app]'s token, kept for [signIn] once issued.
+  Future<_Token> _fetch(SignIn signIn, ClientCredentials app) async {
+    try {
+      return _tokens[signIn] = await _clientCredentialsToken(app);
+    } finally {
+      _fetching.remove(signIn);
     }
   }
 
@@ -453,14 +514,37 @@ final class WebRequestDriver {
       );
     }
     return switch (_json(body)) {
-      {'access_token': final String value, 'expires_in': final int seconds} =>
+      {'access_token': final String value, 'expires_in': final int seconds}
+          when isSendableToken(value) && seconds > 0 =>
         _Token(
           value,
-          _now().add(Duration(seconds: seconds) - const Duration(minutes: 5)),
+          _now().add(
+            Duration(seconds: min(seconds, _longestTokenLife)) -
+                const Duration(minutes: 5),
+          ),
         ),
       _ => throw _TokenRefused('token: unreadable reply'),
     };
   }
+
+  /// Longer than any token service issues, and short enough that
+  /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
+  static const _longestTokenLife = 24 * 60 * 60;
+
+  /// The first of [headers] whose name is not an HTTP token (RFC 9110,
+  /// 5.6.2) or whose value holds more than visible ASCII, space and tab,
+  /// which `dart:io` refuses to send; null when every one can be sent.
+  static String? _unsendableHeader(Map<String, String> headers) {
+    for (final MapEntry(:key, :value) in headers.entries) {
+      if (!_headerName.hasMatch(key) || !_headerValue.hasMatch(value)) {
+        return key;
+      }
+    }
+    return null;
+  }
+
+  static final _headerName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
+  static final _headerValue = RegExp(r'^[\t\x20-\x7e]*$');
 
   /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
   /// protocol's own, so every token service gives it.
