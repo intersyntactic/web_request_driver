@@ -885,6 +885,26 @@ void main() {
       ),
       ('a token url in the clear', {...file, 'tokenUrl': 'http://a.example'}),
       (
+        'a token url in the clear with a key in it',
+        {...file, 'tokenUrl': 'http://a.example/token?key=s3cret'},
+      ),
+      (
+        'an origin with a key in its query',
+        {
+          ...file,
+          'origins': ['https://api.example/?key=s3cret'],
+        },
+      ),
+      (
+        'a pin that is not a prefix with a key in it',
+        {
+          ...file,
+          'pathPrefixes': {
+            'https://api.example': ['/x?key=s3cret'],
+          },
+        },
+      ),
+      (
         'a site in the clear',
         {
           ...file,

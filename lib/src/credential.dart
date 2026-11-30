@@ -59,7 +59,10 @@ sealed class Credential {
           switch (o is String ? Origin.parse(o) : null) {
             // The secret is shown there, so never in the clear.
             final site? when site.value.isScheme('https') => site,
-            _ => throw FormatException('not an https origin: $o'),
+            // A site has no path or query to hold a secret, so it can be
+            // named; text that isn't one is not repeated.
+            final site? => throw FormatException('not an https origin: $site'),
+            null => throw const FormatException('origins lists a non-origin'),
           },
       },
       _ => throw const FormatException('credential names no origins'),
@@ -135,12 +138,19 @@ sealed class Credential {
       for (final MapEntry(:key, :value) in bySite.entries)
         switch (Origin.parse(key)) {
           final site? when origins.contains(site) => site,
-          _ => throw FormatException('pathPrefixes names $key, not an origin'),
+          final site? => throw FormatException(
+            'pathPrefixes names $site, not one of origins',
+          ),
+          null => throw const FormatException(
+            'pathPrefixes names a non-origin',
+          ),
         }: switch (value) {
           final List<Object?> list when list.isNotEmpty => {
             for (final p in list)
               (p is String ? PathPrefix.parse(p) : null) ??
-                  (throw FormatException('not a path prefix: $p')),
+                  (throw FormatException(
+                    'pathPrefixes lists a non-prefix for $key',
+                  )),
           },
           _ => throw FormatException('pathPrefixes lists none for $key'),
         },
@@ -153,7 +163,8 @@ sealed class Credential {
     final uri = Uri.tryParse(raw);
     // wire-ok: the credential file's text, checked once as it becomes a Uri.
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      throw FormatException('not an https url: $raw');
+      // Not repeated: its query can hold a key.
+      throw const FormatException('tokenUrl is not an https url');
     }
     return uri;
   }
