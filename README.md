@@ -169,6 +169,12 @@ with no `grantedPathPrefix`, or one that doesn't cover its path, is
 ← {"kind":"stoppedPartway","why":"…","done":{"status":201,…}}
 ```
 
+A request's headers may be only `accept` and `content-type`; any other
+is `nothingRan`, never dropped, since a request without a header it named
+can mean something else. `host` comes from the URL and `authorization`
+from the sign-in, so a request can't name the backend a shared front end
+sends it to while it carries a bearer.
+
 A web request that got a 4xx reply still `ran`. A path that would name
 another site can't be built as a `WebPath`, and the socket refuses one
 arriving as text before anything is made. `WebRequestDriver.start` is

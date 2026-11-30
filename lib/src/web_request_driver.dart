@@ -260,6 +260,13 @@ final class WebRequestDriver {
     }
 
     // Before any token is fetched for a request that could not go out.
+    // Refused, not dropped: without a header it named, a request can mean
+    // something else, as a write does without its `if-match`.
+    for (final name in request.headers.keys) {
+      if (!_forwarded.contains(name.toLowerCase())) {
+        return NothingRan('header $name is not one the driver forwards');
+      }
+    }
     if (_unsendableHeader(request.headers) case final name?) {
       return NothingRan('header $name cannot be sent over HTTP');
     }
@@ -530,6 +537,16 @@ final class WebRequestDriver {
   /// Longer than any token service issues, and short enough that
   /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
   static const _longestTokenLife = 24 * 60 * 60;
+
+  /// The only headers a caller's request may carry. `host` and
+  /// `authorization` are the driver's own: dart:io sets `host` from the URL,
+  /// and the sign-in sets `authorization`. Left out on purpose: whatever
+  /// picks where a request lands behind a shared front end (`host`,
+  /// `x-forwarded-host`, `forwarded`, `x-original-url`, `:authority`) and
+  /// hop-by-hop or framing headers (`connection`, `te`, `upgrade`,
+  /// `keep-alive`, `proxy-connection`, `trailer`, `transfer-encoding`,
+  /// `content-length`), which dart:io sets from the body.
+  static const _forwarded = {'accept', 'content-type'};
 
   /// The first of [headers] whose name is not an HTTP token (RFC 9110,
   /// 5.6.2) or whose value holds more than visible ASCII, space and tab,

@@ -291,12 +291,70 @@ void main() {
           api,
           path: WebPath.parse('/v3/things')!,
           signIn: bot,
-          headers: {'x-a': 'café'},
+          headers: {'content-type': 'café'},
         ),
       ),
     );
-    expect((out as NothingRan).why, 'header x-a cannot be sent over HTTP');
+    expect(
+      (out as NothingRan).why,
+      'header content-type cannot be sent over HTTP',
+    );
     expect(calls, isEmpty);
+  });
+
+  group('caller headers', () {
+    Future<Outcome<WebResponse>> sendWith(Map<String, String> headers) async {
+      final d = await driver();
+      return d.carryOutWebRequest(
+        grantedWholeSite(
+          ProposedRequest(
+            api,
+            method: Method.post,
+            path: WebPath.parse('/v3/things')!,
+            signIn: bot,
+            headers: headers,
+            body: '{}',
+          ),
+        ),
+      );
+    }
+
+    // A shared front end picks the backend from these, so the bearer could
+    // reach a tenant that never issued it.
+    for (final name in [
+      'host',
+      'Host',
+      'x-forwarded-host',
+      'forwarded',
+      'x-original-url',
+      ':authority',
+      'connection',
+      'transfer-encoding',
+      'content-length',
+      'if-match',
+    ]) {
+      test('refuses $name before fetching a token', () async {
+        final out = await sendWith({name: 'other.example'});
+        expect(
+          (out as NothingRan).why,
+          'header $name is not one the driver forwards',
+        );
+        expect(calls, isEmpty);
+      });
+    }
+
+    test('forwards accept and content-type, in any case', () async {
+      final out = await sendWith({
+        'Accept': 'application/json',
+        'content-type': 'application/json',
+      });
+      expect(out, isA<Ran<WebResponse>>());
+      final sent = calls.last.headers;
+      expect(sent['Accept'], 'application/json');
+      expect(sent['content-type'], 'application/json');
+      expect(sent['authorization'], startsWith('Bearer tok'));
+      expect(sent.keys.map((k) => k.toLowerCase()), isNot(contains('host')));
+    });
   });
 
   // A failure must not stay where a later request finds it: once it did,

@@ -264,9 +264,8 @@ void main() {
   test('refuses a header HTTP cannot carry, sending nothing', () async {
     await start();
     for (final headers in [
-      {'x-a': 'café'},
-      {'x-a': 'one\r\nx-b: two'},
-      {'bad name': 'v'},
+      {'content-type': 'café'},
+      {'content-type': 'one\r\nx-b: two'},
     ]) {
       final answer = await raw(
         jsonEncode({
