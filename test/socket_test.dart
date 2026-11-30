@@ -263,9 +263,11 @@ void main() {
   // is open; uncaught, that ended the driver.
   test('refuses a header HTTP cannot carry, sending nothing', () async {
     await start();
-    for (final headers in [
-      {'content-type': 'café'},
-      {'content-type': 'one\r\nx-b: two'},
+    for (final (headers, why) in [
+      ({'content-type': 'café'}, 'header content-type cannot be sent'),
+      ({'content-type': 'one\r\nx-b: two'}, 'header content-type cannot be'),
+      ({'host': 'other.example'}, 'header host is not one the driver forwards'),
+      ({'x\nb': 'v'}, 'a header name is not an HTTP token'),
     ]) {
       final answer = await raw(
         jsonEncode({
@@ -278,7 +280,7 @@ void main() {
         }),
       );
       expect(answer, startsWith(nothingRan));
-      expect(answer, contains('cannot be sent'));
+      expect(answer, contains(why));
     }
     expect(sent, isEmpty);
   });

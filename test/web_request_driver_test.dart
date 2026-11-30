@@ -327,7 +327,6 @@ void main() {
       'x-forwarded-host',
       'forwarded',
       'x-original-url',
-      ':authority',
       'connection',
       'transfer-encoding',
       'content-length',
@@ -343,17 +342,29 @@ void main() {
       });
     }
 
+    // Not a token, so its name is not repeated in a reason that is kept.
+    for (final name in [':authority', 'x\nb', 'a' * 300]) {
+      test('refuses ${jsonEncode(name)} without echoing it', () async {
+        final out = await sendWith({name: 'v'});
+        final why = (out as NothingRan).why;
+        expect(why, isNot(contains('\n')));
+        expect(why.length, lessThanOrEqualTo(250));
+        expect(calls, isEmpty);
+      });
+    }
+
     test('forwards accept and content-type, in any case', () async {
       final out = await sendWith({
         'Accept': 'application/json',
         'content-type': 'application/json',
       });
       expect(out, isA<Ran<WebResponse>>());
-      final sent = calls.last.headers;
-      expect(sent['Accept'], 'application/json');
-      expect(sent['content-type'], 'application/json');
-      expect(sent['authorization'], startsWith('Bearer tok'));
-      expect(sent.keys.map((k) => k.toLowerCase()), isNot(contains('host')));
+      // Exactly these reach the transport: nothing else of the caller's.
+      expect(calls.last.headers, {
+        'Accept': 'application/json',
+        'content-type': 'application/json',
+        'authorization': 'Bearer tok1',
+      });
     });
   });
 

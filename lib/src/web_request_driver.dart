@@ -259,24 +259,36 @@ final class WebRequestDriver {
       );
     }
 
+    // Built only from the names the driver forwards, so no other header can
+    // reach the wire whatever the checks below do.
+    final sent = {
+      for (final MapEntry(:key, :value) in request.headers.entries)
+        if (_forwarded.contains(key.toLowerCase())) key: value,
+    };
     // Before any token is fetched for a request that could not go out.
     // Refused, not dropped: without a header it named, a request can mean
     // something else, as a write does without its `if-match`.
     for (final name in request.headers.keys) {
-      if (!_forwarded.contains(name.toLowerCase())) {
-        return NothingRan('header $name is not one the driver forwards');
+      if (!sent.containsKey(name)) {
+        // The reason is kept, so a name that could hold a line break or
+        // anything else is not repeated in it.
+        return NothingRan(
+          _headerName.hasMatch(name)
+              ? 'header ${_word(name)} is not one the driver forwards'
+              : 'a header name is not an HTTP token',
+        );
       }
     }
-    if (_unsendableHeader(request.headers) case final name?) {
+    if (_unsendableValue(sent) case final name?) {
       return NothingRan('header $name cannot be sent over HTTP');
     }
 
-    final signedHeaders = {...request.headers};
+    final signedHeaders = {...sent};
     if (credential != null) {
       try {
         final authorization = await _authorization(signIn!, credential);
         // A credential built in code, not parsed, can hold any text.
-        if (_unsendableHeader({'authorization': authorization}) != null) {
+        if (_unsendableValue({'authorization': authorization}) != null) {
           return const NothingRan(
             'header authorization cannot be sent over HTTP',
           );
@@ -309,7 +321,7 @@ final class WebRequestDriver {
         r = await _http(
           method,
           at,
-          home ? signedHeaders : request.headers,
+          home ? signedHeaders : sent,
           home ? request.body ?? '' : '',
           maxBodyBytes,
         );
@@ -548,18 +560,17 @@ final class WebRequestDriver {
   /// `content-length`), which dart:io sets from the body.
   static const _forwarded = {'accept', 'content-type'};
 
-  /// The first of [headers] whose name is not an HTTP token (RFC 9110,
-  /// 5.6.2) or whose value holds more than visible ASCII, space and tab,
-  /// which `dart:io` refuses to send; null when every one can be sent.
-  static String? _unsendableHeader(Map<String, String> headers) {
+  /// The first of [headers] whose value holds more than visible ASCII,
+  /// space and tab, which `dart:io` refuses to send; null when every one
+  /// can be sent. Every name here is the driver's own or in [_forwarded].
+  static String? _unsendableValue(Map<String, String> headers) {
     for (final MapEntry(:key, :value) in headers.entries) {
-      if (!_headerName.hasMatch(key) || !_headerValue.hasMatch(value)) {
-        return key;
-      }
+      if (!_headerValue.hasMatch(value)) return key;
     }
     return null;
   }
 
+  /// An HTTP token (RFC 9110, 5.6.2), which a header name must be.
   static final _headerName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
   static final _headerValue = RegExp(r'^[\t\x20-\x7e]*$');
 
