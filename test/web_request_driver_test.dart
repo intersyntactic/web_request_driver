@@ -327,6 +327,7 @@ void main() {
       'x-forwarded-host',
       'forwarded',
       'x-original-url',
+      'accept',
       'connection',
       'transfer-encoding',
       'content-length',
@@ -359,19 +360,27 @@ void main() {
       );
     });
 
-    test('forwards accept and content-type, in any case', () async {
-      final out = await sendWith({
-        'Accept': 'application/json',
-        'content-type': 'application/json',
-      });
+    test('forwards content-type, in any case', () async {
+      final out = await sendWith({'Content-Type': 'application/json'});
       expect(out, isA<Ran<WebResponse>>());
       // Exactly these reach the transport: nothing else of the caller's.
       expect(calls.last.headers, {
-        'Accept': 'application/json',
-        'content-type': 'application/json',
+        'Content-Type': 'application/json',
         'authorization': 'Bearer tok1',
       });
     });
+
+    // HTTP trims these, so the value checked would not be the value sent.
+    for (final value in [' application/json', 'application/json\t']) {
+      test('refuses content-type ${jsonEncode(value)}', () async {
+        final out = await sendWith({'content-type': value});
+        expect(
+          (out as NothingRan).why,
+          'header content-type cannot be sent over HTTP',
+        );
+        expect(calls, isEmpty);
+      });
+    }
   });
 
   // A failure must not stay where a later request finds it: once it did,
@@ -501,7 +510,7 @@ void main() {
         api,
         path: WebPath.parse(path)!,
         signIn: bot,
-        headers: {'accept': '*/*'},
+        headers: {'content-type': 'text/plain'},
         keep: keep,
       ),
       granted ?? wholeSite,
@@ -622,7 +631,7 @@ void main() {
         final hop = calls.last;
         expect(hop.url.host, 'files.example');
         expect(hop.headers, isNot(contains('authorization')));
-        expect(hop.headers['accept'], '*/*');
+        expect(hop.headers['content-type'], 'text/plain');
       },
     );
 

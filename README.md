@@ -170,9 +170,10 @@ with no `grantedPathPrefix`, or one that doesn't cover its path, is
 ← {"kind":"stoppedPartway","why":"…","done":{"status":201,…}}
 ```
 
-A request's headers may be only `accept` and `content-type`; any other
-is `nothingRan`, never dropped, since a request without a header it named
-can mean something else. `host` comes from the URL and `authorization`
+A request's only header may be `content-type`, its value visible ASCII
+with no space or tab at either end. Any other header is `nothingRan`,
+never dropped, since a request without a header it named can mean
+something else. `host` comes from the URL and `authorization`
 from the sign-in, so a request can't name the backend a shared front end
 sends it to while it carries a bearer.
 

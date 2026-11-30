@@ -2,14 +2,16 @@
 
 ## 0.16.0
 
-- A request may carry only the headers `accept` and `content-type`. Any
-  other is `NothingRan` before a token is fetched or anything is sent.
+- A request may carry only the header `content-type`. Any other is
+  `NothingRan` before a token is fetched or anything is sent.
   A caller's `host` used to go out with the sign-in's bearer, so a shared
   front end could route the bearer to a backend that never issued it.
   `x-forwarded-host`, `forwarded` and hop-by-hop headers could do the same
   or worse. `host` now always comes from the URL. A header is refused, not
   dropped, because a request without a header it named can mean something
   else.
+- A header value with a space or tab at either end is `NothingRan`. HTTP
+  trims it, so the value checked would not be the value sent.
 
 ## 0.15.2
 

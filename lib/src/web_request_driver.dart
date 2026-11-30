@@ -550,7 +550,7 @@ final class WebRequestDriver {
   /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
   static const _longestTokenLife = 24 * 60 * 60;
 
-  /// The only headers a caller's request may carry. `host` and
+  /// The only header a caller's request may carry. `host` and
   /// `authorization` are the driver's own: dart:io sets `host` from the URL,
   /// and the sign-in sets `authorization`. Left out on purpose: whatever
   /// picks where a request lands behind a shared front end (`host`,
@@ -558,11 +558,13 @@ final class WebRequestDriver {
   /// hop-by-hop or framing headers (`connection`, `te`, `upgrade`,
   /// `keep-alive`, `proxy-connection`, `trailer`, `transfer-encoding`,
   /// `content-length`), which dart:io manages for the connection and body.
-  static const _forwarded = {'accept', 'content-type'};
+  static const _forwarded = {'content-type'};
 
-  /// The first of [headers] whose value holds more than visible ASCII,
-  /// space and tab, which `dart:io` refuses to send; null when every one
-  /// can be sent. Every name here is the driver's own or in [_forwarded].
+  /// The first of [headers] whose value is not a field value as HTTP
+  /// defines it (RFC 9110, 5.5): visible ASCII, with spaces and tabs only
+  /// between visible characters. Anything else `dart:io` refuses to send or
+  /// sends changed. Null when every one can be sent as it is. Every name
+  /// here is the driver's own or in [_forwarded].
   static String? _unsendableValue(Map<String, String> headers) {
     for (final MapEntry(:key, :value) in headers.entries) {
       if (!_headerValue.hasMatch(value)) return key;
@@ -572,7 +574,9 @@ final class WebRequestDriver {
 
   /// An HTTP token (RFC 9110, 5.6.2), which a header name must be.
   static final _headerName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
-  static final _headerValue = RegExp(r'^[\t\x20-\x7e]*$');
+  static final _headerValue = RegExp(
+    r'^(?:[\x21-\x7e](?:[\t\x20-\x7e]*[\x21-\x7e])?)?$',
+  );
 
   /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
   /// protocol's own, so every token service gives it.
