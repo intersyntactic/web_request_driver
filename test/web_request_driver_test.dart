@@ -343,15 +343,21 @@ void main() {
     }
 
     // Not a token, so its name is not repeated in a reason that is kept.
-    for (final name in [':authority', 'x\nb', 'a' * 300]) {
+    for (final name in [':authority', 'x\nb', 'x b']) {
       test('refuses ${jsonEncode(name)} without echoing it', () async {
         final out = await sendWith({name: 'v'});
-        final why = (out as NothingRan).why;
-        expect(why, isNot(contains('\n')));
-        expect(why.length, lessThanOrEqualTo(250));
+        expect((out as NothingRan).why, 'a header name is not an HTTP token');
         expect(calls, isEmpty);
       });
     }
+
+    test('cuts a long refused name short in its reason', () async {
+      final out = await sendWith({'a' * 300: 'v'});
+      expect(
+        (out as NothingRan).why,
+        'header ${'a' * 200}… is not one the driver forwards',
+      );
+    });
 
     test('forwards accept and content-type, in any case', () async {
       final out = await sendWith({

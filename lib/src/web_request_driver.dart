@@ -557,7 +557,7 @@ final class WebRequestDriver {
   /// `x-forwarded-host`, `forwarded`, `x-original-url`, `:authority`) and
   /// hop-by-hop or framing headers (`connection`, `te`, `upgrade`,
   /// `keep-alive`, `proxy-connection`, `trailer`, `transfer-encoding`,
-  /// `content-length`), which dart:io sets from the body.
+  /// `content-length`), which dart:io manages for the connection and body.
   static const _forwarded = {'accept', 'content-type'};
 
   /// The first of [headers] whose value holds more than visible ASCII,

@@ -65,7 +65,8 @@ Teams, Slack or GitHub is a file, not a change to this package.
 status. Anything else splits on whether the request was sent:
 
 - `NothingRan` means it never left the driver: an unknown sign-in, a
-  foreign origin or path, or a token the sign-in service wouldn't issue. It
+  foreign origin or path, a header the driver doesn't forward, or a token
+  the sign-in service wouldn't issue. It
   is safe to retry.
 - `StoppedPartway` means it was sent and stopped before a reply could be
   kept: the connection dropped or timed out, a GET's redirect couldn't be
