@@ -912,6 +912,8 @@ void main() {
         },
       ),
       ('a field path with an empty key', {...file, 'refusedBecause': 'a..b'}),
+      ('a field path holding a key', {...file, 'refusedBecause': 's3cret..b'}),
+      ('a kind holding a key', {...file, 'kind': 's3cret'}),
     ]) {
       test('refuses $why, never naming the secret', () {
         expect(

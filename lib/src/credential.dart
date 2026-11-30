@@ -101,8 +101,11 @@ sealed class Credential {
           created: created,
           refusedBecause: refusedBecause,
         ),
-      {'kind': final String kind} => throw FormatException(
-        'not a complete $kind credential',
+      // A kind it knows is named; any other text is not repeated.
+      {'kind': final String kind && ('client-credentials' || 'bearer-token')} =>
+        throw FormatException('not a complete $kind credential'),
+      {'kind': String()} => throw const FormatException(
+        'credential names a kind it is not',
       ),
       _ => throw const FormatException('credential names no kind'),
     };
@@ -240,8 +243,7 @@ final class ReplyField {
       switch (json[name]) {
         null => null,
         final String raw =>
-          parse(raw) ??
-              (throw FormatException('$name is not a field path: $raw')),
+          parse(raw) ?? (throw FormatException('$name is not a field path')),
         _ => throw FormatException('$name is not a field path'),
       };
 
