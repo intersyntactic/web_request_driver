@@ -36,6 +36,8 @@
 - Requires is_web_address_vocabulary ^0.1.3, whose decoders no longer
   copy the text they refuse into an error, where a signed URL's token
   could reach a log.
+- Installs as a command: `dart pub global activate is_web_request_driver`
+  puts `web_request_driver` on the PATH, which runs the service.
 
 ## 0.15.2
 

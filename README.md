@@ -14,6 +14,19 @@ destination adds sits in that sign-in's file: where its token comes from,
 which sites it's for, and which field of a reply names what was made. So
 Teams, Slack or GitHub is a file, not a change to this package.
 
+## Install
+
+With the Dart SDK:
+
+```
+dart pub global activate is_web_request_driver
+```
+
+That puts `web_request_driver` on your PATH. It runs the service, which
+reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
+`CREDENTIALS_DIRECTORY` and exits 78 when one is missing; see
+[Running as its own service](#running-as-its-own-service).
+
 ## What carrying out a web request does
 
 1. **The path stays on its origin.** `path` is appended to `origin`, and the
