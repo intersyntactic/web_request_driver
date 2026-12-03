@@ -627,15 +627,6 @@ final class _TokenRefused implements Exception {
 extension on Method {
   /// The method as an HTTP request line spells it.
   String get http => name.toUpperCase();
-
-  /// This method as one that changes something, or null for a GET.
-  ChangingMethod? get changing => switch (this) {
-    Method.get => null,
-    Method.post => ChangingMethod.post,
-    Method.put => ChangingMethod.put,
-    Method.patch => ChangingMethod.patch,
-    Method.delete => ChangingMethod.delete,
-  };
 }
 
 /// [HttpCall] over `dart:io`, giving up after ten seconds without progress.
