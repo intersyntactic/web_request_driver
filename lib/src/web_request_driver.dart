@@ -20,7 +20,7 @@ typedef HttpResult = ({int status, Uint8List? body, Uri? location});
 /// following a redirect. Injected, so the driver is testable without a
 /// network.
 typedef HttpCall = Future<HttpResult> Function(
-  String method,
+  Method method,
   Uri url,
   Map<String, String> headers,
   String body,
@@ -308,7 +308,7 @@ final class WebRequestDriver {
     // refusing a hop never hides something the site already did; and only
     // to a site the sign-in is for, or with no sign-in, the site decided on.
     final mayReach = credential?.origins ?? {request.origin};
-    final method = request.method.name.toUpperCase();
+    final method = request.method;
     final redirects = <RedirectedTo>[];
     var at = url;
     // From here on the request has gone out, so a stop is partway: the
@@ -326,7 +326,7 @@ final class WebRequestDriver {
           maxBodyBytes,
         );
       } on IOException catch (e) {
-        _log('$method ${redirects.lastOrNull ?? url}: ${_failure(e)}');
+        _log('${method.http} ${redirects.lastOrNull ?? url}: ${_failure(e)}');
         return StoppedPartway(
           why: '${_origin(at)}: ${_failure(e)}',
           done: answered,
@@ -396,7 +396,7 @@ final class WebRequestDriver {
         : utf8.decode(bytes, allowMalformed: true);
     if (!ok) {
       _log(
-        '$method $url ${signIn == null ? '' : 'as $signIn '}'
+        '${method.http} $url ${signIn == null ? '' : 'as $signIn '}'
         '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
         '${r.status}: ${text == null ? 'body over $maxBodyBytes bytes' : _clip(text)}',
       );
@@ -406,7 +406,7 @@ final class WebRequestDriver {
       // Site and created id only: a path holds conversation ids, a body
       // whatever the site sent.
       _log(
-        '$method ${request.origin} ${signIn == null ? '' : 'as $signIn '}'
+        '${method.http} ${request.origin} ${signIn == null ? '' : 'as $signIn '}'
         '${r.status}${created == null ? '' : ' created $created'}',
       );
     }
@@ -509,7 +509,7 @@ final class WebRequestDriver {
     final HttpResult r;
     try {
       r = await _http(
-        'POST',
+        Method.post,
         app.tokenUrl,
         {'content-type': 'application/x-www-form-urlencoded'},
         app.tokenForm,
@@ -623,12 +623,17 @@ final class _TokenRefused implements Exception {
   String toString() => why;
 }
 
+extension on Method {
+  /// The method as an HTTP request line spells it.
+  String get http => name.toUpperCase();
+}
+
 /// [HttpCall] over `dart:io`, giving up after ten seconds without progress.
 /// A redirect is answered, not followed: the driver decides which to
 /// follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
 Future<HttpResult> httpCall(
-  String method,
+  Method method,
   Uri url,
   Map<String, String> headers,
   String body,
@@ -637,7 +642,7 @@ Future<HttpResult> httpCall(
   const quiet = Duration(seconds: 10);
   final client = HttpClient()..connectionTimeout = quiet;
   try {
-    final req = await client.openUrl(method, url)
+    final req = await client.openUrl(method.http, url)
       ..followRedirects = false;
     headers.forEach(req.headers.set);
     req.add(utf8.encode(body));

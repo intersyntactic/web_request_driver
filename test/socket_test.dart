@@ -23,7 +23,7 @@ final token = BearerToken(
 const nothingRan = '{"kind":"nothingRan"';
 
 typedef Sent = ({
-  String method,
+  Method method,
   Uri url,
   Map<String, String> headers,
   String body,
@@ -41,7 +41,7 @@ void main() {
   /// Answers every send with 201 and the request's path as what it made,
   /// or `/refuse` with 400 and why.
   Future<HttpResult> echo(
-    String method,
+    Method method,
     Uri url,
     Map<String, String> headers,
     String body,
@@ -110,7 +110,7 @@ void main() {
     expect(answer.created, '/v3/things');
     expect(answer.refusedBecause, isNull);
     final r = sent.single;
-    expect(r.method, 'POST');
+    expect(r.method, Method.post);
     expect(r.url, Uri.parse('https://api.example/v3/things'));
     expect(r.headers, {
       'content-type': 'application/json',

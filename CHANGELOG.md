@@ -12,6 +12,8 @@
   else.
 - A header value with a space or tab at either end is `NothingRan`. HTTP
   trims it, so the value checked would not be the value sent.
+- `HttpCall` and `httpCall` take a `Method`, not a `String`, so a method
+  the vocabulary doesn't name can't be sent.
 
 ## 0.15.2
 

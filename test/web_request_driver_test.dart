@@ -27,7 +27,7 @@ final app = ClientCredentials(
 HttpResult answer(int status, String body, [Uri? location]) =>
     (status: status, body: utf8.encode(body), location: location);
 
-typedef Call = ({String method, Uri url, Map<String, String> headers});
+typedef Call = ({Method method, Uri url, Map<String, String> headers});
 
 void main() {
   late List<Call> calls;
@@ -214,7 +214,7 @@ void main() {
       {bot: app},
       now: () => clock,
       http: (_, url, _, _, _) async {
-        calls.add((method: 'POST', url: url, headers: const {}));
+        calls.add((method: Method.post, url: url, headers: const {}));
         return url.host == 'auth.example'
             // Fits a Duration, but is past the last date a DateTime holds.
             ? answer(200, '{"access_token":"t","expires_in":9000000000000}')
@@ -487,13 +487,14 @@ void main() {
             if (url.host == 'auth.example') {
               return answer(200, '{"access_token":"t0ken","expires_in":3600}');
             }
-            if (drops.contains('$method $url')) {
+            final key = '${method.name.toUpperCase()} $url';
+            if (drops.contains(key)) {
               throw HttpException(
                 'Connection closed before full header was received',
                 uri: url,
               );
             }
-            final r = site['$method $url'] ?? answer(404, 'no such page');
+            final r = site[key] ?? answer(404, 'no such page');
             final read = r.body;
             return read != null && read.length > maxBytes
                 ? (status: r.status, body: null, location: r.location)
@@ -1011,7 +1012,8 @@ void main() {
       log: (_) {},
       http: (method, url, headers, body, _) async {
         calls.add((method: method, url: url, headers: headers));
-        return site['$method $url'] ?? answer(404, 'no such page');
+        return site['${method.name.toUpperCase()} $url'] ??
+            answer(404, 'no such page');
       },
     );
 
