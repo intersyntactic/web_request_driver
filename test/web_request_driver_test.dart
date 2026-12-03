@@ -621,6 +621,56 @@ void main() {
         expect(calls.where((c) => c.url.host == 'files.example'), isEmpty);
       });
 
+      // The sign-in names fields of its own API's replies, not the download
+      // host's, and that host's error can repeat the signed address.
+      group('reads nothing of the download host\'s body', () {
+        final describing = Credential.parse(
+          jsonEncode({
+            'kind': 'client-credentials',
+            'tokenUrl': 'https://auth.example/token',
+            'clientId': 'app',
+            'secret': 's3cret',
+            'origins': ['$api'],
+            'created': 'id',
+            'refusedBecause': 'error.code',
+          }),
+        );
+
+        Future<Outcome<WebResponse>> fetchFromDownload(HttpResult there) async {
+          final d = await startDriver(
+            {bot: describing},
+            now: () => clock,
+            log: log.add,
+            http: (_, url, _, _, _) async => switch (url.host) {
+              'auth.example' => answer(
+                200,
+                '{"access_token":"t0ken","expires_in":3600}',
+              ),
+              'api.example' => redirect(
+                'https://download.example/f?tempauth=SECRET',
+              ),
+              _ => there,
+            },
+          );
+          return d.carryOutWebRequest(get('/a', redirects: toDownload));
+        }
+
+        test('no refusal word, and no body in the log', () async {
+          final out = await fetchFromDownload(
+            answer(403, '{"error":{"code":"tempauth=SECRET expired"}}'),
+          );
+          expect(unsuccessful(out).refusedBecause, isNull);
+          expect(log.single, contains('403'));
+          expect(log.single, isNot(contains('SECRET')));
+        });
+
+        test('no created id', () async {
+          final out = await fetchFromDownload(answer(200, '{"id":"SECRET"}'));
+          expect(successful(out).created, isNull);
+          expect(log.join('\n'), isNot(contains('SECRET')));
+        });
+      });
+
       test('follows no second hop', () async {
         site['GET https://api.example/a'] = redirect(
           'https://download.example/f',

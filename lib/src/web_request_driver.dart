@@ -304,6 +304,10 @@ final class WebRequestDriver {
     // only, since a path can carry a token however it is encoded.
     final redirects = <Origin>[];
     var at = request.origin;
+    // A host fetched without the sign-in is not one the sign-in describes,
+    // and its error can repeat the signed address it was sent, token and
+    // all, so nothing of its body is read or logged.
+    var withoutSignIn = false;
     final changing = method.changing;
     OutgoingRequest send = changing == null
         ? OutgoingGet(url, authorization: authorization)
@@ -334,9 +338,22 @@ final class WebRequestDriver {
             done: null,
           );
         case SuccessfulStatus():
-          return _successful(request, at, status, r.body, redirects);
+          return _successful(
+            request,
+            at,
+            status,
+            r.body,
+            redirects,
+            withoutSignIn: withoutSignIn,
+          );
         case UnsuccessfulStatus():
-          return _unsuccessful(request, at, status, r.body, redirects);
+          return _unsuccessful(
+            request,
+            status,
+            r.body,
+            redirects,
+            withoutSignIn: withoutSignIn,
+          );
         case RedirectStatus():
           final decision = switch (r.location) {
             null => const RedirectNotFollowed(WhyNotFollowed.noLocation),
@@ -359,6 +376,7 @@ final class WebRequestDriver {
             case FollowRedirect(:final fetch, :final sendsSignIn):
               redirects.add(fetch.site);
               at = fetch.site;
+              withoutSignIn = !sendsSignIn;
               send = OutgoingGet(
                 fetch.uri,
                 authorization: sendsSignIn ? authorization : null,
@@ -370,19 +388,15 @@ final class WebRequestDriver {
 
   /// Whether to follow [hop], the absolute address a 3xx named, after
   /// [followed] redirects: the grant's rule, and for a hop that carries the
-  /// sign-in, the sign-in's own sites and pins too. A hop that doesn't
-  /// carry it is bounded by the rule alone.
+  /// sign-in, the sign-in's own sites and pins too, which only the driver
+  /// holds. A hop that doesn't carry it is bounded by the rule alone.
   static RedirectDecision _decide(
     GrantedRequest granted,
     Credential? credential,
     Uri hop,
     int followed,
   ) {
-    final decision = granted.redirects.decide(
-      hop,
-      method: granted.proposed.method,
-      alreadyFollowed: followed,
-    );
+    final decision = granted.decide(hop, alreadyFollowed: followed);
     if (decision case FollowRedirect(sendsSignIn: true, :final fetch)
         when credential != null) {
       final site = fetch.site;
@@ -399,16 +413,18 @@ final class WebRequestDriver {
 
   /// A 2xx from [at]: its created id, and its body as [request] asked. A
   /// body that can't be kept still leaves the status and created id, since
-  /// those are what was done.
+  /// those are what was done. A host fetched [withoutSignIn] is not the one
+  /// the sign-in's `created` field describes, so none is read from it.
   Outcome<WebResponse> _successful(
     ProposedRequest request,
     Origin at,
     SuccessfulStatus status,
     Uint8List? bytes,
-    List<Origin> redirects,
-  ) {
+    List<Origin> redirects, {
+    required bool withoutSignIn,
+  }) {
     final signIn = request.signIn;
-    final text = bytes == null
+    final text = bytes == null || withoutSignIn
         ? null
         : utf8.decode(bytes, allowMalformed: true);
     final created = text == null ? null : _signIns[signIn]?.created?.read(text);
@@ -434,25 +450,31 @@ final class WebRequestDriver {
     };
   }
 
-  /// A 1xx, 4xx or 5xx from [at], with the site's reason when the sign-in
-  /// says where its reply keeps one. The body is logged for whoever runs
-  /// the driver, by site alone.
+  /// A 1xx, 4xx or 5xx, with the site's reason when the sign-in says where
+  /// its reply keeps one. The body is logged for whoever runs the driver,
+  /// by site alone. A host fetched [withoutSignIn] gives neither: its error
+  /// can repeat the signed address it was sent, token and all.
   Outcome<WebResponse> _unsuccessful(
     ProposedRequest request,
-    Origin at,
     UnsuccessfulStatus status,
     Uint8List? bytes,
-    List<Origin> redirects,
-  ) {
+    List<Origin> redirects, {
+    required bool withoutSignIn,
+  }) {
     final signIn = request.signIn;
-    final text = bytes == null
+    final text = bytes == null || withoutSignIn
         ? null
         : utf8.decode(bytes, allowMalformed: true);
+    final body = switch ((withoutSignIn, text)) {
+      (true, _) => 'body not read from a host sent no sign-in',
+      (false, null) => 'body over $maxBodyBytes bytes',
+      (false, final text?) => _clip(text),
+    };
     _log(
       '${request.method.http} ${request.origin} '
       '${signIn == null ? '' : 'as $signIn '}'
       '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
-      '$status: ${text == null ? 'body over $maxBodyBytes bytes' : _clip(text)}',
+      '$status: $body',
     );
     return Ran(
       UnsuccessfulResponse(
