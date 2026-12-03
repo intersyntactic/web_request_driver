@@ -14,14 +14,17 @@ import 'start_driver.dart';
 
 final api = Origin.parse('https://api.example')!;
 final bot = SignIn.parse('some-bot')!;
-final app = ClientCredentials(
-  tokenUrl: Uri.parse('https://auth.example/token'),
-  clientId: 'app',
-  secret: 's3cret',
-  scope: 'https://api.example/.default',
-  origins: {api},
-  created: ReplyField.parse('id'),
-  refusedBecause: ReplyField.parse('error.code'),
+final app = Credential.parse(
+  jsonEncode({
+    'kind': 'client-credentials',
+    'tokenUrl': 'https://auth.example/token',
+    'clientId': 'app',
+    'secret': 's3cret',
+    'scope': 'https://api.example/.default',
+    'origins': ['$api'],
+    'created': 'id',
+    'refusedBecause': 'error.code',
+  }),
 );
 
 HttpResult answer(int status, String body, [Uri? location]) =>
@@ -421,12 +424,15 @@ void main() {
   test('a token request that drops never names its address', () async {
     final d = await startDriver(
       {
-        bot: ClientCredentials(
-          tokenUrl: Uri.parse('https://auth.example/token?key=SECRET'),
-          clientId: 'app',
-          secret: 's3cret',
-          scope: 'https://api.example/.default',
-          origins: {api},
+        bot: Credential.parse(
+          jsonEncode({
+            'kind': 'client-credentials',
+            'tokenUrl': 'https://auth.example/token?key=SECRET',
+            'clientId': 'app',
+            'secret': 's3cret',
+            'scope': 'https://api.example/.default',
+            'origins': ['$api'],
+          }),
         ),
       },
       http: (_, url, _, _, _) async =>
@@ -465,12 +471,15 @@ void main() {
 
   group('bodies and redirects', () {
     final files = Origin.parse('https://files.example')!;
-    final reader = ClientCredentials(
-      tokenUrl: Uri.parse('https://auth.example/token'),
-      clientId: 'app',
-      secret: 's3cret',
-      scope: 'https://api.example/.default',
-      origins: {api, files},
+    final reader = Credential.parse(
+      jsonEncode({
+        'kind': 'client-credentials',
+        'tokenUrl': 'https://auth.example/token',
+        'clientId': 'app',
+        'secret': 's3cret',
+        'scope': 'https://api.example/.default',
+        'origins': ['$api', '$files'],
+      }),
     );
     late Map<String, HttpResult> site;
     late Set<String> drops;
@@ -536,6 +545,40 @@ void main() {
       final r = await ran((await reading()).carryOutWebRequest(get('/a')));
       expect((r.body as TextBody).text, 'héllo');
       expect(r.redirects, isEmpty);
+    });
+
+    // Sent without it, the GET would be a different request.
+    test('refuses a GET with a body before fetching a token', () async {
+      final out = await (await reading()).carryOutWebRequest(
+        GrantedRequest.under(
+          ProposedRequest(
+            api,
+            path: WebPath.parse('/a')!,
+            signIn: bot,
+            body: 'SECRET-BODY',
+          ),
+          wholeSite,
+        ),
+      );
+      expect((out as NothingRan).why, 'a GET carries no body');
+      expect(calls, isEmpty);
+    });
+
+    test('a request that drops never logs its query', () async {
+      drops.add('GET https://api.example/a?token=SECRET');
+      final out = await (await reading()).carryOutWebRequest(
+        get('/a?token=SECRET'),
+      );
+      expect(out, isA<StoppedPartway<WebResponse>>());
+      expect(log.single, contains('https://api.example/a'));
+      expect(log.single, isNot(contains('SECRET')));
+    });
+
+    test('a non-2xx answer never logs the query', () async {
+      site['GET https://api.example/a?token=SECRET'] = answer(500, 'oops');
+      await (await reading()).carryOutWebRequest(get('/a?token=SECRET'));
+      expect(log.single, contains('https://api.example/a'));
+      expect(log.single, isNot(contains('SECRET')));
     });
 
     test('keeps a body as its exact bytes', () async {
@@ -875,7 +918,36 @@ void main() {
         },
       ),
       ('a token url in the clear', {...file, 'tokenUrl': 'http://a.example'}),
+      (
+        'a token url in the clear with a key in it',
+        {...file, 'tokenUrl': 'http://a.example/token?key=s3cret'},
+      ),
+      (
+        'an origin with a key in its query',
+        {
+          ...file,
+          'origins': ['https://api.example/?key=s3cret'],
+        },
+      ),
+      (
+        'a pin that is not a prefix with a key in it',
+        {
+          ...file,
+          'pathPrefixes': {
+            'https://api.example': ['/x?key=s3cret'],
+          },
+        },
+      ),
+      (
+        'a site in the clear',
+        {
+          ...file,
+          'origins': ['https://api.example', 'http://api.example'],
+        },
+      ),
       ('a field path with an empty key', {...file, 'refusedBecause': 'a..b'}),
+      ('a field path holding a key', {...file, 'refusedBecause': 's3cret..b'}),
+      ('a kind holding a key', {...file, 'kind': 's3cret'}),
     ]) {
       test('refuses $why, never naming the secret', () {
         expect(
@@ -890,6 +962,28 @@ void main() {
         );
       });
     }
+
+    // Origin.parse trims, so the file's own text for a site can differ from
+    // the site; only the parsed site is named.
+    test('names a pinned site as parsed, not as the file wrote it', () {
+      expect(
+        () => Credential.parse(
+          jsonEncode({
+            ...file,
+            'pathPrefixes': {
+              ' https://api.example\n': ['not a prefix'],
+            },
+          }),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'pathPrefixes lists a non-prefix for https://api.example',
+          ),
+        ),
+      );
+    });
 
     final bearerFile = {
       'kind': 'bearer-token',
@@ -906,6 +1000,18 @@ void main() {
       final c = Credential.parse(jsonEncode(bearerFile));
       expect(c, isA<BearerToken>());
       expect(c.origins, hasLength(2));
+    });
+
+    // Nothing that holds a credential can widen where it is shown.
+    test('keeps its sites and pins unchangeable', () {
+      final c = Credential.parse(jsonEncode(bearerFile));
+      final graph = Origin.parse('https://graph.facebook.com')!;
+      expect(() => c.origins.add(api), throwsUnsupportedError);
+      expect(() => c.pathPrefixes.remove(graph), throwsUnsupportedError);
+      expect(
+        () => c.pathPrefixes[graph]!.add(PathPrefix.parse('/')!),
+        throwsUnsupportedError,
+      );
     });
 
     // RFC 6750's token form would refuse this, and a credential file
@@ -995,14 +1101,17 @@ void main() {
     final graph = Origin.parse('https://graph.facebook.com')!;
     final cdn = Origin.parse('https://cdn.example')!;
     final claude = SignIn.parse('claude-whatsapp')!;
-    final token = BearerToken(
-      token: 't0p-secret',
-      origins: {graph, cdn},
-      pathPrefixes: {
-        graph: {PathPrefix.parse('/v27.0/123/')!},
-      },
-      created: ReplyField.parse('messages.0.id'),
-      refusedBecause: ReplyField.parse('error.code'),
+    final token = Credential.parse(
+      jsonEncode({
+        'kind': 'bearer-token',
+        'token': 't0p-secret',
+        'origins': ['$graph', '$cdn'],
+        'pathPrefixes': {
+          '$graph': ['/v27.0/123/'],
+        },
+        'created': 'messages.0.id',
+        'refusedBecause': 'error.code',
+      }),
     );
     late Map<String, HttpResult> site;
 
@@ -1040,24 +1149,6 @@ void main() {
       );
       expect((out as Ran<WebResponse>).output.created, 'wamid.X');
       expect(calls.single.headers['authorization'], 'Bearer t0p-secret');
-    });
-
-    test('refuses a token built in code that HTTP cannot carry', () async {
-      final d = await startDriver(
-        {
-          claude: BearerToken(token: 't0p\r\nsecret', origins: {graph}),
-        },
-        http: (method, url, headers, body, _) async {
-          calls.add((method: method, url: url, headers: headers));
-          return answer(200, '{}');
-        },
-      );
-      final out = await d.carryOutWebRequest(to('/v27.0/123/messages'));
-      expect(
-        (out as NothingRan).why,
-        'header authorization cannot be sent over HTTP',
-      );
-      expect(calls, isEmpty);
     });
 
     test("names Meta's numeric error code as the refusal's word", () async {

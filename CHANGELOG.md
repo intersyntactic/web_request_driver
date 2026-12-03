@@ -14,6 +14,28 @@
   trims it, so the value checked would not be the value sent.
 - `HttpCall` and `httpCall` take a `Method`, not a `String`, so a method
   the vocabulary doesn't name can't be sent.
+- Every site a sign-in is shown to must be https; a credential file
+  naming an http one fails to load. A bearer could go to an http origin in
+  the clear, and through any proxy on the way.
+- The driver connects directly, never through a proxy the environment
+  names (`http_proxy`, `https_proxy`). dart:io's default followed them, so
+  a variable in the unit's environment chose the route a secret took.
+- `Credential`, `ClientCredentials` and `BearerToken` have no public
+  constructors: `Credential.parse` is the only way in, so every rule it
+  checks holds. Their sites and pins are unmodifiable copies. The driver
+  no longer re-checks a sign-in's `authorization` value, since no
+  credential can hold one that can't be sent.
+- A GET with a body is `NothingRan` before a token is fetched, and
+  `httpCall` never writes a GET's body. dart:io refuses one with an error
+  that repeats the body, which reached the log and a kept reason, and was
+  reported as `StoppedPartway` though nothing left.
+- The driver's log never shows a request's query, which can hold a token:
+  a request that drops or answers non-2xx is logged by site and path.
+- A credential error about a pinned site names the site as parsed, not the
+  file's own text for it.
+- Requires is_web_address_vocabulary ^0.1.3, whose decoders no longer
+  copy the text they refuse into an error, where a signed URL's token
+  could reach a log.
 
 ## 0.15.2
 

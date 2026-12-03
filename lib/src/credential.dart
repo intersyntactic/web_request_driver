@@ -8,14 +8,20 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 /// proving who you are, never a destination: what a destination is lives in
 /// the sign-in's file, not in this package.
 sealed class Credential {
-  Credential({
-    required this.origins,
-    this.pathPrefixes = const {},
-    this.created,
-    this.refusedBecause,
-  });
+  /// Only [parse] makes one, so every rule it checks holds for every
+  /// credential. The sets are copied, so no caller's set can widen them.
+  Credential._({
+    required Set<Origin> origins,
+    required Map<Origin, Set<PathPrefix>> pathPrefixes,
+    required this.created,
+    required this.refusedBecause,
+  }) : origins = Set.unmodifiable(origins),
+       pathPrefixes = Map.unmodifiable({
+         for (final MapEntry(:key, :value) in pathPrefixes.entries)
+           key: Set<PathPrefix>.unmodifiable(value),
+       });
 
-  /// The only sites this sign-in is ever shown to.
+  /// The only sites this sign-in is ever shown to, each https.
   final Set<Origin> origins;
 
   /// For a site listed here, the only paths this sign-in reaches there; a
@@ -50,8 +56,14 @@ sealed class Credential {
     final origins = switch (json['origins']) {
       final List<Object?> list when list.isNotEmpty => {
         for (final o in list)
-          (o is String ? Origin.parse(o) : null) ??
-              (throw FormatException('not an origin: $o')),
+          switch (o is String ? Origin.parse(o) : null) {
+            // The secret is shown there, so never in the clear.
+            final site? when site.value.isScheme('https') => site,
+            // A site has no path or query to hold a secret, so it can be
+            // named; text that isn't one is not repeated.
+            final site? => throw FormatException('not an https origin: $site'),
+            null => throw const FormatException('origins lists a non-origin'),
+          },
       },
       _ => throw const FormatException('credential names no origins'),
     };
@@ -66,7 +78,7 @@ sealed class Credential {
         'secret': final String secret,
       }
           when clientId.isNotEmpty && secret.isNotEmpty =>
-        ClientCredentials(
+        ClientCredentials._(
           tokenUrl: _https(tokenUrl),
           clientId: clientId,
           secret: secret,
@@ -82,15 +94,18 @@ sealed class Credential {
         ),
       {'kind': 'bearer-token', 'token': final String token}
           when isSendableToken(token) =>
-        BearerToken(
+        BearerToken._(
           token: token,
           origins: origins,
           pathPrefixes: pathPrefixes,
           created: created,
           refusedBecause: refusedBecause,
         ),
-      {'kind': final String kind} => throw FormatException(
-        'not a complete $kind credential',
+      // A kind it knows is named; any other text is not repeated.
+      {'kind': final String kind && ('client-credentials' || 'bearer-token')} =>
+        throw FormatException('not a complete $kind credential'),
+      {'kind': String()} => throw const FormatException(
+        'credential names a kind it is not',
       ),
       _ => throw const FormatException('credential names no kind'),
     };
@@ -123,20 +138,35 @@ sealed class Credential {
   ) => switch (raw) {
     null => const {},
     final Map<String, Object?> bySite => {
-      for (final MapEntry(:key, :value) in bySite.entries)
-        switch (Origin.parse(key)) {
-          final site? when origins.contains(site) => site,
-          _ => throw FormatException('pathPrefixes names $key, not an origin'),
-        }: switch (value) {
-          final List<Object?> list when list.isNotEmpty => {
-            for (final p in list)
-              (p is String ? PathPrefix.parse(p) : null) ??
-                  (throw FormatException('not a path prefix: $p')),
-          },
-          _ => throw FormatException('pathPrefixes lists none for $key'),
-        },
+      for (final (site, value) in bySite.entries.map(
+        (e) => (_pinnedSite(e.key, origins), e.value),
+      ))
+        site: _pinsOn(site, value),
     },
     _ => throw const FormatException('pathPrefixes is not an object'),
+  };
+
+  /// [raw] as one of [origins]. An error names only a site that parsed, so
+  /// no other text from the file is repeated.
+  static Origin _pinnedSite(String raw, Set<Origin> origins) =>
+      switch (Origin.parse(raw)) {
+        final site? when origins.contains(site) => site,
+        final site? => throw FormatException(
+          'pathPrefixes names $site, not one of origins',
+        ),
+        null => throw const FormatException('pathPrefixes names a non-origin'),
+      };
+
+  /// The prefixes [raw] lists for [site], at least one.
+  static Set<PathPrefix> _pinsOn(Origin site, Object? raw) => switch (raw) {
+    final List<Object?> list when list.isNotEmpty => {
+      for (final p in list)
+        (p is String ? PathPrefix.parse(p) : null) ??
+            (throw FormatException(
+              'pathPrefixes lists a non-prefix for $site',
+            )),
+    },
+    _ => throw FormatException('pathPrefixes lists none for $site'),
   };
 
   /// The secret travels to it, so never in the clear.
@@ -144,7 +174,8 @@ sealed class Credential {
     final uri = Uri.tryParse(raw);
     // wire-ok: the credential file's text, checked once as it becomes a Uri.
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      throw FormatException('not an https url: $raw');
+      // Not repeated: its query can hold a key.
+      throw const FormatException('tokenUrl is not an https url');
     }
     return uri;
   }
@@ -160,16 +191,16 @@ final _visibleAscii = RegExp(r'^[\x21-\x7e]+$');
 /// OAuth 2's client-credentials grant: trades a client id and secret at
 /// [tokenUrl] for a bearer token, kept until shortly before it expires.
 final class ClientCredentials extends Credential {
-  ClientCredentials({
+  ClientCredentials._({
     required this.tokenUrl,
     required this.clientId,
     required this._secret,
-    this.scope,
+    required this.scope,
     required super.origins,
-    super.pathPrefixes,
-    super.created,
-    super.refusedBecause,
-  });
+    required super.pathPrefixes,
+    required super.created,
+    required super.refusedBecause,
+  }) : super._();
 
   final Uri tokenUrl;
   final String clientId;
@@ -189,13 +220,13 @@ final class ClientCredentials extends Credential {
 /// A bearer token issued ahead of time and kept as given, such as a Meta
 /// system user's: nothing is fetched or refreshed.
 final class BearerToken extends Credential {
-  BearerToken({
+  BearerToken._({
     required this._token,
     required super.origins,
-    super.pathPrefixes,
-    super.created,
-    super.refusedBecause,
-  });
+    required super.pathPrefixes,
+    required super.created,
+    required super.refusedBecause,
+  }) : super._();
 
   final String _token;
 
@@ -220,8 +251,7 @@ final class ReplyField {
       switch (json[name]) {
         null => null,
         final String raw =>
-          parse(raw) ??
-              (throw FormatException('$name is not a field path: $raw')),
+          parse(raw) ?? (throw FormatException('$name is not a field path')),
         _ => throw FormatException('$name is not a field path'),
       };
 

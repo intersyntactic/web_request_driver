@@ -240,6 +240,11 @@ final class WebRequestDriver {
     final request = granted.proposed;
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
+    // A GET is sent with no body, so one that names a body is refused
+    // rather than sent without it, which would be a different request.
+    if (request.method == Method.get && (request.body?.isNotEmpty ?? false)) {
+      return const NothingRan('a GET carries no body');
+    }
 
     final signIn = request.signIn;
     final credential = signIn == null ? null : _signIns[signIn];
@@ -286,14 +291,12 @@ final class WebRequestDriver {
     final signedHeaders = {...sent};
     if (credential != null) {
       try {
-        final authorization = await _authorization(signIn!, credential);
-        // A credential built in code, not parsed, can hold any text.
-        if (_unsendableValue({'authorization': authorization}) != null) {
-          return const NothingRan(
-            'header authorization cannot be sent over HTTP',
-          );
-        }
-        signedHeaders['authorization'] = authorization;
+        // Sendable as it is: a token comes only from Credential.parse or a
+        // token service's reply, and both refuse one that isn't.
+        signedHeaders['authorization'] = await _authorization(
+          signIn!,
+          credential,
+        );
       } on _TokenRefused catch (e) {
         return NothingRan('$signIn: $e');
       } on Object catch (e, stack) {
@@ -326,7 +329,10 @@ final class WebRequestDriver {
           maxBodyBytes,
         );
       } on IOException catch (e) {
-        _log('${method.http} ${redirects.lastOrNull ?? url}: ${_failure(e)}');
+        _log(
+          '${method.http} ${redirects.lastOrNull ?? _withoutQuery(url)}: '
+          '${_failure(e)}',
+        );
         return StoppedPartway(
           why: '${_origin(at)}: ${_failure(e)}',
           done: answered,
@@ -396,7 +402,8 @@ final class WebRequestDriver {
         : utf8.decode(bytes, allowMalformed: true);
     if (!ok) {
       _log(
-        '${method.http} $url ${signIn == null ? '' : 'as $signIn '}'
+        '${method.http} ${_withoutQuery(url)} '
+        '${signIn == null ? '' : 'as $signIn '}'
         '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
         '${r.status}: ${text == null ? 'body over $maxBodyBytes bytes' : _clip(text)}',
       );
@@ -594,6 +601,10 @@ final class WebRequestDriver {
   /// another site. [WebPath] already cannot, so this is the backstop for the
   /// one place a secret would follow the request somewhere it was not
   /// decided to go.
+  /// [url] as a log line may show it: a query can hold a token.
+  static Uri _withoutQuery(Uri url) =>
+      Uri(scheme: url.scheme, host: url.host, port: url.port, path: url.path);
+
   static Uri? _url(ProposedRequest request) {
     final url = Uri.tryParse('${request.origin}${request.path.value}');
     if (url == null || Origin.parse(url.origin) != request.origin) return null;
@@ -640,12 +651,19 @@ Future<HttpResult> httpCall(
   int maxBytes,
 ) async {
   const quiet = Duration(seconds: 10);
-  final client = HttpClient()..connectionTimeout = quiet;
+  final client = HttpClient()
+    ..connectionTimeout = quiet
+    // Never a proxy the environment names (`https_proxy` and the like): a
+    // route nobody decided. A deployment that needs one passes its own
+    // HttpCall to the driver.
+    ..findProxy = (_) => 'DIRECT';
   try {
     final req = await client.openUrl(method.http, url)
       ..followRedirects = false;
     headers.forEach(req.headers.set);
-    req.add(utf8.encode(body));
+    // dart:io fixes a GET's length at 0 and refuses a body with an error
+    // that repeats it, so a GET's body is never written.
+    if (method != Method.get) req.add(utf8.encode(body));
     final res = await req.close().timeout(quiet);
     final location = res.headers.value(HttpHeaders.locationHeader);
     final read = BytesBuilder(copy: false);
