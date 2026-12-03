@@ -27,7 +27,7 @@ final app = ClientCredentials(
 HttpResult answer(int status, String body, [Uri? location]) =>
     (status: status, body: utf8.encode(body), location: location);
 
-typedef Call = ({String method, Uri url, Map<String, String> headers});
+typedef Call = ({Method method, Uri url, Map<String, String> headers});
 
 void main() {
   late List<Call> calls;
@@ -214,7 +214,7 @@ void main() {
       {bot: app},
       now: () => clock,
       http: (_, url, _, _, _) async {
-        calls.add((method: 'POST', url: url, headers: const {}));
+        calls.add((method: Method.post, url: url, headers: const {}));
         return url.host == 'auth.example'
             // Fits a Duration, but is past the last date a DateTime holds.
             ? answer(200, '{"access_token":"t","expires_in":9000000000000}')
@@ -291,12 +291,96 @@ void main() {
           api,
           path: WebPath.parse('/v3/things')!,
           signIn: bot,
-          headers: {'x-a': 'café'},
+          headers: {'content-type': 'café'},
         ),
       ),
     );
-    expect((out as NothingRan).why, 'header x-a cannot be sent over HTTP');
+    expect(
+      (out as NothingRan).why,
+      'header content-type cannot be sent over HTTP',
+    );
     expect(calls, isEmpty);
+  });
+
+  group('caller headers', () {
+    Future<Outcome<WebResponse>> sendWith(Map<String, String> headers) async {
+      final d = await driver();
+      return d.carryOutWebRequest(
+        grantedWholeSite(
+          ProposedRequest(
+            api,
+            method: Method.post,
+            path: WebPath.parse('/v3/things')!,
+            signIn: bot,
+            headers: headers,
+            body: '{}',
+          ),
+        ),
+      );
+    }
+
+    // A shared front end picks the backend from these, so the bearer could
+    // reach a tenant that never issued it.
+    for (final name in [
+      'host',
+      'Host',
+      'x-forwarded-host',
+      'forwarded',
+      'x-original-url',
+      'accept',
+      'connection',
+      'transfer-encoding',
+      'content-length',
+      'if-match',
+    ]) {
+      test('refuses $name before fetching a token', () async {
+        final out = await sendWith({name: 'other.example'});
+        expect(
+          (out as NothingRan).why,
+          'header $name is not one the driver forwards',
+        );
+        expect(calls, isEmpty);
+      });
+    }
+
+    // Not a token, so its name is not repeated in a reason that is kept.
+    for (final name in [':authority', 'x\nb', 'x b']) {
+      test('refuses ${jsonEncode(name)} without echoing it', () async {
+        final out = await sendWith({name: 'v'});
+        expect((out as NothingRan).why, 'a header name is not an HTTP token');
+        expect(calls, isEmpty);
+      });
+    }
+
+    test('cuts a long refused name short in its reason', () async {
+      final out = await sendWith({'a' * 300: 'v'});
+      expect(
+        (out as NothingRan).why,
+        'header ${'a' * 200}… is not one the driver forwards',
+      );
+    });
+
+    test('forwards content-type, in any case', () async {
+      final out = await sendWith({'Content-Type': 'application/json'});
+      expect(out, isA<Ran<WebResponse>>());
+      // Exactly these reach the transport: nothing else of the caller's.
+      expect(calls.last.headers, {
+        'Content-Type': 'application/json',
+        'authorization': 'Bearer tok1',
+      });
+    });
+
+    // HTTP trims these, so the value checked would not be the value sent.
+    for (final value in [' application/json', 'application/json\t']) {
+      test('refuses content-type ${jsonEncode(value)}', () async {
+        final out = await sendWith({'content-type': value});
+        expect(
+          (out as NothingRan).why,
+          'header content-type cannot be sent over HTTP',
+        );
+        expect(calls, isEmpty);
+      });
+    }
   });
 
   // A failure must not stay where a later request finds it: once it did,
@@ -403,13 +487,14 @@ void main() {
             if (url.host == 'auth.example') {
               return answer(200, '{"access_token":"t0ken","expires_in":3600}');
             }
-            if (drops.contains('$method $url')) {
+            final key = '${method.name.toUpperCase()} $url';
+            if (drops.contains(key)) {
               throw HttpException(
                 'Connection closed before full header was received',
                 uri: url,
               );
             }
-            final r = site['$method $url'] ?? answer(404, 'no such page');
+            final r = site[key] ?? answer(404, 'no such page');
             final read = r.body;
             return read != null && read.length > maxBytes
                 ? (status: r.status, body: null, location: r.location)
@@ -426,7 +511,7 @@ void main() {
         api,
         path: WebPath.parse(path)!,
         signIn: bot,
-        headers: {'accept': '*/*'},
+        headers: {'content-type': 'text/plain'},
         keep: keep,
       ),
       granted ?? wholeSite,
@@ -547,7 +632,7 @@ void main() {
         final hop = calls.last;
         expect(hop.url.host, 'files.example');
         expect(hop.headers, isNot(contains('authorization')));
-        expect(hop.headers['accept'], '*/*');
+        expect(hop.headers['content-type'], 'text/plain');
       },
     );
 
@@ -927,7 +1012,8 @@ void main() {
       log: (_) {},
       http: (method, url, headers, body, _) async {
         calls.add((method: method, url: url, headers: headers));
-        return site['$method $url'] ?? answer(404, 'no such page');
+        return site['${method.name.toUpperCase()} $url'] ??
+            answer(404, 'no such page');
       },
     );
 

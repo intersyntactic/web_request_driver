@@ -20,7 +20,7 @@ typedef HttpResult = ({int status, Uint8List? body, Uri? location});
 /// following a redirect. Injected, so the driver is testable without a
 /// network.
 typedef HttpCall = Future<HttpResult> Function(
-  String method,
+  Method method,
   Uri url,
   Map<String, String> headers,
   String body,
@@ -259,17 +259,36 @@ final class WebRequestDriver {
       );
     }
 
+    // Built only from the names the driver forwards, so no other header can
+    // reach the wire whatever the checks below do.
+    final sent = {
+      for (final MapEntry(:key, :value) in request.headers.entries)
+        if (_forwarded.contains(key.toLowerCase())) key: value,
+    };
     // Before any token is fetched for a request that could not go out.
-    if (_unsendableHeader(request.headers) case final name?) {
+    // Refused, not dropped: without a header it named, a request can mean
+    // something else, as a write does without its `if-match`.
+    for (final name in request.headers.keys) {
+      if (!sent.containsKey(name)) {
+        // The reason is kept, so a name that could hold a line break or
+        // anything else is not repeated in it.
+        return NothingRan(
+          _headerName.hasMatch(name)
+              ? 'header ${_word(name)} is not one the driver forwards'
+              : 'a header name is not an HTTP token',
+        );
+      }
+    }
+    if (_unsendableValue(sent) case final name?) {
       return NothingRan('header $name cannot be sent over HTTP');
     }
 
-    final signedHeaders = {...request.headers};
+    final signedHeaders = {...sent};
     if (credential != null) {
       try {
         final authorization = await _authorization(signIn!, credential);
         // A credential built in code, not parsed, can hold any text.
-        if (_unsendableHeader({'authorization': authorization}) != null) {
+        if (_unsendableValue({'authorization': authorization}) != null) {
           return const NothingRan(
             'header authorization cannot be sent over HTTP',
           );
@@ -289,7 +308,7 @@ final class WebRequestDriver {
     // refusing a hop never hides something the site already did; and only
     // to a site the sign-in is for, or with no sign-in, the site decided on.
     final mayReach = credential?.origins ?? {request.origin};
-    final method = request.method.name.toUpperCase();
+    final method = request.method;
     final redirects = <RedirectedTo>[];
     var at = url;
     // From here on the request has gone out, so a stop is partway: the
@@ -302,12 +321,12 @@ final class WebRequestDriver {
         r = await _http(
           method,
           at,
-          home ? signedHeaders : request.headers,
+          home ? signedHeaders : sent,
           home ? request.body ?? '' : '',
           maxBodyBytes,
         );
       } on IOException catch (e) {
-        _log('$method ${redirects.lastOrNull ?? url}: ${_failure(e)}');
+        _log('${method.http} ${redirects.lastOrNull ?? url}: ${_failure(e)}');
         return StoppedPartway(
           why: '${_origin(at)}: ${_failure(e)}',
           done: answered,
@@ -377,7 +396,7 @@ final class WebRequestDriver {
         : utf8.decode(bytes, allowMalformed: true);
     if (!ok) {
       _log(
-        '$method $url ${signIn == null ? '' : 'as $signIn '}'
+        '${method.http} $url ${signIn == null ? '' : 'as $signIn '}'
         '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
         '${r.status}: ${text == null ? 'body over $maxBodyBytes bytes' : _clip(text)}',
       );
@@ -387,7 +406,7 @@ final class WebRequestDriver {
       // Site and created id only: a path holds conversation ids, a body
       // whatever the site sent.
       _log(
-        '$method ${request.origin} ${signIn == null ? '' : 'as $signIn '}'
+        '${method.http} ${request.origin} ${signIn == null ? '' : 'as $signIn '}'
         '${r.status}${created == null ? '' : ' created $created'}',
       );
     }
@@ -490,7 +509,7 @@ final class WebRequestDriver {
     final HttpResult r;
     try {
       r = await _http(
-        'POST',
+        Method.post,
         app.tokenUrl,
         {'content-type': 'application/x-www-form-urlencoded'},
         app.tokenForm,
@@ -531,20 +550,33 @@ final class WebRequestDriver {
   /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
   static const _longestTokenLife = 24 * 60 * 60;
 
-  /// The first of [headers] whose name is not an HTTP token (RFC 9110,
-  /// 5.6.2) or whose value holds more than visible ASCII, space and tab,
-  /// which `dart:io` refuses to send; null when every one can be sent.
-  static String? _unsendableHeader(Map<String, String> headers) {
+  /// The only header a caller's request may carry. `host` and
+  /// `authorization` are the driver's own: dart:io sets `host` from the URL,
+  /// and the sign-in sets `authorization`. Left out on purpose: whatever
+  /// picks where a request lands behind a shared front end (`host`,
+  /// `x-forwarded-host`, `forwarded`, `x-original-url`, `:authority`) and
+  /// hop-by-hop or framing headers (`connection`, `te`, `upgrade`,
+  /// `keep-alive`, `proxy-connection`, `trailer`, `transfer-encoding`,
+  /// `content-length`), which dart:io manages for the connection and body.
+  static const _forwarded = {'content-type'};
+
+  /// The first of [headers] whose value is not a field value as HTTP
+  /// defines it (RFC 9110, 5.5): visible ASCII, with spaces and tabs only
+  /// between visible characters. Anything else `dart:io` refuses to send or
+  /// sends changed. Null when every one can be sent as it is. Every name
+  /// here is the driver's own or in [_forwarded].
+  static String? _unsendableValue(Map<String, String> headers) {
     for (final MapEntry(:key, :value) in headers.entries) {
-      if (!_headerName.hasMatch(key) || !_headerValue.hasMatch(value)) {
-        return key;
-      }
+      if (!_headerValue.hasMatch(value)) return key;
     }
     return null;
   }
 
+  /// An HTTP token (RFC 9110, 5.6.2), which a header name must be.
   static final _headerName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
-  static final _headerValue = RegExp(r'^[\t\x20-\x7e]*$');
+  static final _headerValue = RegExp(
+    r'^(?:[\x21-\x7e](?:[\t\x20-\x7e]*[\x21-\x7e])?)?$',
+  );
 
   /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
   /// protocol's own, so every token service gives it.
@@ -591,12 +623,17 @@ final class _TokenRefused implements Exception {
   String toString() => why;
 }
 
+extension on Method {
+  /// The method as an HTTP request line spells it.
+  String get http => name.toUpperCase();
+}
+
 /// [HttpCall] over `dart:io`, giving up after ten seconds without progress.
 /// A redirect is answered, not followed: the driver decides which to
 /// follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
 Future<HttpResult> httpCall(
-  String method,
+  Method method,
   Uri url,
   Map<String, String> headers,
   String body,
@@ -605,7 +642,7 @@ Future<HttpResult> httpCall(
   const quiet = Duration(seconds: 10);
   final client = HttpClient()..connectionTimeout = quiet;
   try {
-    final req = await client.openUrl(method, url)
+    final req = await client.openUrl(method.http, url)
       ..followRedirects = false;
     headers.forEach(req.headers.set);
     req.add(utf8.encode(body));

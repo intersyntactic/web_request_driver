@@ -23,7 +23,7 @@ final token = BearerToken(
 const nothingRan = '{"kind":"nothingRan"';
 
 typedef Sent = ({
-  String method,
+  Method method,
   Uri url,
   Map<String, String> headers,
   String body,
@@ -41,7 +41,7 @@ void main() {
   /// Answers every send with 201 and the request's path as what it made,
   /// or `/refuse` with 400 and why.
   Future<HttpResult> echo(
-    String method,
+    Method method,
     Uri url,
     Map<String, String> headers,
     String body,
@@ -110,7 +110,7 @@ void main() {
     expect(answer.created, '/v3/things');
     expect(answer.refusedBecause, isNull);
     final r = sent.single;
-    expect(r.method, 'POST');
+    expect(r.method, Method.post);
     expect(r.url, Uri.parse('https://api.example/v3/things'));
     expect(r.headers, {
       'content-type': 'application/json',
@@ -263,10 +263,11 @@ void main() {
   // is open; uncaught, that ended the driver.
   test('refuses a header HTTP cannot carry, sending nothing', () async {
     await start();
-    for (final headers in [
-      {'x-a': 'café'},
-      {'x-a': 'one\r\nx-b: two'},
-      {'bad name': 'v'},
+    for (final (headers, why) in [
+      ({'content-type': 'café'}, 'header content-type cannot be sent'),
+      ({'content-type': 'one\r\nx-b: two'}, 'header content-type cannot be'),
+      ({'host': 'other.example'}, 'header host is not one the driver forwards'),
+      ({'x\nb': 'v'}, 'a header name is not an HTTP token'),
     ]) {
       final answer = await raw(
         jsonEncode({
@@ -279,7 +280,7 @@ void main() {
         }),
       );
       expect(answer, startsWith(nothingRan));
-      expect(answer, contains('cannot be sent'));
+      expect(answer, contains(why));
     }
     expect(sent, isEmpty);
   });
