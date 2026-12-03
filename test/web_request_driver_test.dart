@@ -97,7 +97,7 @@ void main() {
     final out = await (await driver()).carryOutWebRequest(post(signIn: bot));
     final sent = successful(out);
     expect(sent.status.code, 201);
-    expect(sent.created, '1:abc');
+    expect(sent.created, CreatedId.parse('1:abc'));
     expect(calls.last.url.toString(), 'https://api.example/v3/things');
     expect(calls.last.headers['authorization'], 'Bearer tok1');
   });
@@ -1194,7 +1194,7 @@ void main() {
       final out = await (await sending()).carryOutWebRequest(
         to('/v27.0/123/messages'),
       );
-      expect(successful(out).created, 'wamid.X');
+      expect(successful(out).created, CreatedId.parse('wamid.X'));
       expect(calls.single.headers['authorization'], 'Bearer t0p-secret');
     });
 

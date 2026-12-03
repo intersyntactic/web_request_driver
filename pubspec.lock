@@ -181,8 +181,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "21af21d"
-      resolved-ref: "21af21d6dba3fb45f9dcaa3b06be795855ffd6b5"
+      ref: "6e4e059"
+      resolved-ref: "6e4e059059038adec31f8aa1b384f06577b39fe6"
       url: "https://github.com/intersyntactic/web_request_vocabulary"
     source: git
     version: "0.2.0"

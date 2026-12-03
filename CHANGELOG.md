@@ -20,7 +20,8 @@ On is_web_request_vocabulary 0.2.0.
 - A redirect not followed is the response, `RedirectNotFollowedResponse`
   with the driver's reason, not `StoppedPartway`.
 - Responses are `SuccessfulResponse`, `UnsuccessfulResponse` or
-  `RedirectNotFollowedResponse`, with a typed status. A status outside
+  `RedirectNotFollowedResponse`, with a typed status and a `created` that
+  is a `CreatedId`, never empty. A status outside
   100 to 599 is `StoppedPartway`.
 - `WebResponse.redirects` and every log line name sites only: a path can
   carry a token however it is encoded.

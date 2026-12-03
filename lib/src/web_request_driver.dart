@@ -427,7 +427,13 @@ final class WebRequestDriver {
     final text = bytes == null || withoutSignIn
         ? null
         : utf8.decode(bytes, allowMalformed: true);
-    final created = text == null ? null : _signIns[signIn]?.created?.read(text);
+    final created = switch (text) {
+      null => null,
+      final text => switch (_signIns[signIn]?.created?.read(text)) {
+        null => null,
+        final raw => CreatedId.parse(raw),
+      },
+    };
     // Site and created id only: a path holds conversation ids, a body
     // whatever the site sent.
     _log(

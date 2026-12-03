@@ -20,7 +20,7 @@ dependencies:
   is_web_request_vocabulary:
     git:
       url: https://github.com/intersyntactic/web_request_vocabulary
-      ref: 21af21d
+      ref: 6e4e059
 
 dev_dependencies:
   lints: ^6.1.0

@@ -117,7 +117,7 @@ void main() {
     );
     final answer = (out as Ran<WebResponse>).output as SuccessfulResponse;
     expect(answer.status.code, 201);
-    expect(answer.created, '/v3/things');
+    expect(answer.created, CreatedId.parse('/v3/things'));
     final r = sent.single;
     expect(r.method, Method.post);
     expect(r.url, Uri.parse('https://api.example/v3/things'));
@@ -220,7 +220,7 @@ void main() {
       ),
     );
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('does not cover'));
+    expect(answer, contains('redirects: cannot be granted to this request'));
     expect(sent, isEmpty);
   });
 
