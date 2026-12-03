@@ -240,6 +240,11 @@ final class WebRequestDriver {
     final request = granted.proposed;
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
+    // dart:io sends a GET with no body and refuses one with an error that
+    // repeats it, so a body would never leave but would reach the log.
+    if (request.method == Method.get && (request.body?.isNotEmpty ?? false)) {
+      return const NothingRan('a GET carries no body');
+    }
 
     final signIn = request.signIn;
     final credential = signIn == null ? null : _signIns[signIn];

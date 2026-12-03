@@ -547,6 +547,25 @@ void main() {
       expect(r.redirects, isEmpty);
     });
 
+    // dart:io fixes a GET's length at 0 and puts the body it refuses into
+    // its error message, so the body would reach the logbook.
+    test('refuses a GET with a body before fetching a token', () async {
+      final out = await (await reading()).carryOutWebRequest(
+        GrantedRequest.under(
+          ProposedRequest(
+            api,
+            path: WebPath.parse('/a')!,
+            signIn: bot,
+            body: 'SECRET-BODY',
+          ),
+          wholeSite,
+        ),
+      );
+      expect((out as NothingRan).why, 'a GET carries no body');
+      expect(calls, isEmpty);
+      expect(log.join('\n'), isNot(contains('SECRET-BODY')));
+    });
+
     test('keeps a body as its exact bytes', () async {
       final zip = Uint8List.fromList([0x50, 0x4b, 0x03, 0x04, 0xff, 0x00]);
       site['GET https://api.example/a'] = (
