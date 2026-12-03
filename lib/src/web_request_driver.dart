@@ -64,7 +64,7 @@ final class OutgoingChange extends OutgoingRequest {
 ///
 /// A caller connects, writes one [GrantedRequest] as JSON
 /// ([encodeGrantedRequest]) and closes its side; the driver answers one line, the
-/// `Outcome<WebResponse>` ([encodeOutcome]), and closes. Who is calling is
+/// `Outcome<WebResponse>` (`Outcome.toJson`), and closes. Who is calling is
 /// read from the socket as the kernel reports it, never from the request.
 ///
 /// Each request is signed with the secret of the sign-in it names, and sent
@@ -254,7 +254,7 @@ final class WebRequestDriver {
     try {
       socket.add(
         utf8.encode(
-          '${jsonEncode(encodeOutcome(outcome, encodeWebResponse))}\n',
+          '${jsonEncode(outcome.toJson(encodeWebResponse))}\n',
         ),
       );
       await socket.close();

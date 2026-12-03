@@ -55,7 +55,7 @@ final class CallerOverSocket implements CarriesOutWebRequests {
       await s.close();
       final answer = await utf8.decoder.bind(s).join();
       if (answer.isEmpty) throw const NoAnswer('closed unanswered');
-      return decodeOutcome(jsonDecode(answer), decodeWebResponse);
+      return Outcome.fromJson(jsonDecode(answer), decodeWebResponse);
     } on SocketException catch (e) {
       throw NoAnswer(e.message);
     }
