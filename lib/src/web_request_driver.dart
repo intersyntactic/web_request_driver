@@ -16,16 +16,46 @@ import 'credential.dart';
 /// past the call's limit, and the address a redirect names in [location].
 typedef HttpResult = ({int status, Uint8List? body, Uri? location});
 
-/// Makes one HTTP call, reading at most [maxBytes] of the body and never
+/// Sends [request], reading at most [maxBytes] of the body and never
 /// following a redirect. Injected, so the driver is testable without a
 /// network.
 typedef HttpCall = Future<HttpResult> Function(
-  Method method,
-  Uri url,
-  Map<String, String> headers,
-  String body,
+  OutgoingRequest request,
   int maxBytes,
 );
+
+/// One HTTP request as the driver sends it: to [url], with [authorization]
+/// as its `authorization` header when there is one. It carries no other
+/// header but its body's content type, so nothing can name another site
+/// behind a shared front end. [url] is sent and never written down: its
+/// path or query can carry a token.
+sealed class OutgoingRequest {
+  const OutgoingRequest(this.url, {this.authorization});
+
+  final Uri url;
+
+  /// A field value HTTP can carry: it comes only from a parsed credential
+  /// or a token service's reply, and both refuse one that isn't.
+  final String? authorization;
+}
+
+/// A GET, which carries no body.
+final class OutgoingGet extends OutgoingRequest {
+  const OutgoingGet(super.url, {super.authorization});
+}
+
+/// A request that changes something, carrying [body] when there is one.
+final class OutgoingChange extends OutgoingRequest {
+  const OutgoingChange(
+    this.method,
+    super.url, {
+    super.authorization,
+    this.body,
+  });
+
+  final ChangingMethod method;
+  final RequestBody? body;
+}
 
 /// The web request driver: a service on a Unix socket that only the
 /// airlock's user may call. It runs as its own user, so a sign-in's secret
@@ -92,11 +122,8 @@ final class WebRequestDriver {
 
   static const defaultMaxBodyBytes = 16 * 1024 * 1024;
 
-  /// A request is a web request's headers and body, so far smaller than this.
+  /// A request is a web request's address and body, so far smaller than this.
   static const maxRequest = 1 << 20;
-
-  /// Redirects followed for one request; one more is [StoppedPartway].
-  static const maxRedirects = 3;
 
   /// A token reply is a few hundred bytes; anything near this is not one.
   static const _maxTokenBytes = 64 * 1024;
@@ -240,12 +267,6 @@ final class WebRequestDriver {
     final request = granted.proposed;
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
-    // A GET is sent with no body, so one that names a body is refused
-    // rather than sent without it, which would be a different request.
-    if (request.method == Method.get && (request.body?.isNotEmpty ?? false)) {
-      return const NothingRan('a GET carries no body');
-    }
-
     final signIn = request.signIn;
     final credential = signIn == null ? null : _signIns[signIn];
     if (signIn != null && credential == null) {
@@ -264,39 +285,10 @@ final class WebRequestDriver {
       );
     }
 
-    // Built only from the names the driver forwards, so no other header can
-    // reach the wire whatever the checks below do.
-    final sent = {
-      for (final MapEntry(:key, :value) in request.headers.entries)
-        if (_forwarded.contains(key.toLowerCase())) key: value,
-    };
-    // Before any token is fetched for a request that could not go out.
-    // Refused, not dropped: without a header it named, a request can mean
-    // something else, as a write does without its `if-match`.
-    for (final name in request.headers.keys) {
-      if (!sent.containsKey(name)) {
-        // The reason is kept, so a name that could hold a line break or
-        // anything else is not repeated in it.
-        return NothingRan(
-          _headerName.hasMatch(name)
-              ? 'header ${_word(name)} is not one the driver forwards'
-              : 'a header name is not an HTTP token',
-        );
-      }
-    }
-    if (_unsendableValue(sent) case final name?) {
-      return NothingRan('header $name cannot be sent over HTTP');
-    }
-
-    final signedHeaders = {...sent};
+    String? authorization;
     if (credential != null) {
       try {
-        // Sendable as it is: a token comes only from Credential.parse or a
-        // token service's reply, and both refuse one that isn't.
-        signedHeaders['authorization'] = await _authorization(
-          signIn!,
-          credential,
-        );
+        authorization = await _authorization(signIn!, credential);
       } on _TokenRefused catch (e) {
         return NothingRan('$signIn: $e');
       } on Object catch (e, stack) {
@@ -307,137 +299,171 @@ final class WebRequestDriver {
       }
     }
 
-    // A redirect is followed only for a GET, which changes nothing, so
-    // refusing a hop never hides something the site already did; and only
-    // to a site the sign-in is for, or with no sign-in, the site decided on.
-    final mayReach = credential?.origins ?? {request.origin};
     final method = request.method;
-    final redirects = <RedirectedTo>[];
-    var at = url;
-    // From here on the request has gone out, so a stop is partway: the
-    // last answer that arrived is what was done, and none is not knowing.
-    WebResponse? answered;
-    HttpResult r;
+    // Every site the request reached, for the log and the response: a site
+    // only, since a path can carry a token however it is encoded.
+    final redirects = <Origin>[];
+    var at = request.origin;
+    final changing = method.changing;
+    OutgoingRequest send = changing == null
+        ? OutgoingGet(url, authorization: authorization)
+        : OutgoingChange(
+            changing,
+            url,
+            authorization: authorization,
+            body: request.body,
+          );
+    // From here on the request has gone out, so a stop is partway. Its
+    // done is null: before an answer nothing is known, and after a
+    // followed redirect, which only a GET makes, nothing was changed.
     while (true) {
-      final home = _origin(at) == request.origin;
+      final HttpResult r;
       try {
-        r = await _http(
-          method,
-          at,
-          home ? signedHeaders : sent,
-          home ? request.body ?? '' : '',
-          maxBodyBytes,
-        );
+        r = await _http(send, maxBodyBytes);
       } on IOException catch (e) {
-        _log(
-          '${method.http} ${redirects.lastOrNull ?? _withoutQuery(url)}: '
-          '${_failure(e)}',
-        );
-        return StoppedPartway(
-          why: '${_origin(at)}: ${_failure(e)}',
-          done: answered,
-        );
+        _log('${method.http} $at: ${_failure(e)}');
+        return StoppedPartway(why: '$at: ${_failure(e)}', done: null);
       } on TimeoutException {
-        return StoppedPartway(why: '${_origin(at)}: timed out', done: answered);
+        return StoppedPartway(why: '$at: timed out', done: null);
       }
-      final location = r.location;
-      if (request.method != Method.get ||
-          !_redirects.contains(r.status) ||
-          location == null) {
-        break;
+      final status = ResponseStatus.parse(r.status);
+      switch (status) {
+        case null:
+          return StoppedPartway(
+            why: '$at answered ${r.status}, not an HTTP status',
+            done: null,
+          );
+        case SuccessfulStatus():
+          return _successful(request, at, status, r.body, redirects);
+        case UnsuccessfulStatus():
+          return _unsuccessful(request, at, status, r.body, redirects);
+        case RedirectStatus():
+          final decision = switch (r.location) {
+            null => const RedirectNotFollowed(WhyNotFollowed.noLocation),
+            final location => _decide(
+              granted,
+              credential,
+              send.url.resolveUri(location),
+              redirects.length,
+            ),
+          };
+          switch (decision) {
+            case RedirectNotFollowed():
+              return Ran(
+                RedirectNotFollowedResponse(
+                  status,
+                  decision,
+                  redirects: redirects,
+                ),
+              );
+            case FollowRedirect(:final fetch, :final sendsSignIn):
+              redirects.add(fetch.site);
+              at = fetch.site;
+              send = OutgoingGet(
+                fetch.uri,
+                authorization: sendsSignIn ? authorization : null,
+              );
+          }
       }
-      answered = WebResponse(
-        status: r.status,
-        redirects: List.unmodifiable(redirects),
-      );
-      final next = at.resolveUri(location);
-      final hop = RedirectedTo.of(next);
-      final origin = _origin(next);
-      if (hop == null || origin == null || !mayReach.contains(origin)) {
-        return StoppedPartway(
-          why:
-              '${request.origin} redirected to '
-              '${origin ?? 'a non-web address'}'
-              '${signIn == null ? '' : ', which $signIn is not for'}',
-          done: answered,
-        );
-      }
-      // A hop's path is checked without its query, which `covers` ignores
-      // and may hold a token. A bare site parses as its root.
-      final path = WebPath.parse(next.path);
-      // On its own site a hop stays under the grant.
-      final grantedPrefix = granted.grantedPathPrefix;
-      if (origin == request.origin &&
-          (path == null || !grantedPrefix.covers(path))) {
-        return StoppedPartway(
-          why: '${request.origin} redirected out of $grantedPrefix',
-          done: answered,
-        );
-      }
-      // On any pinned site a hop stays where the sign-in reaches.
-      if (credential != null &&
-          credential.pathPrefixes.containsKey(origin) &&
-          (path == null || !credential.reaches(origin, path))) {
-        return StoppedPartway(
-          why:
-              '${request.origin} redirected out of '
-              '${_pins(credential, origin)} on $origin',
-          done: answered,
-        );
-      }
-      if (redirects.length == maxRedirects) {
-        return StoppedPartway(
-          why: '${request.origin} redirected more than $maxRedirects times',
-          done: answered,
-        );
-      }
-      redirects.add(hop);
-      at = next;
     }
+  }
 
-    final ok = r.status >= 200 && r.status <= 299;
-    final bytes = r.body;
+  /// Whether to follow [hop], the absolute address a 3xx named, after
+  /// [followed] redirects: the grant's rule, and for a hop that carries the
+  /// sign-in, the sign-in's own sites and pins too. A hop that doesn't
+  /// carry it is bounded by the rule alone.
+  static RedirectDecision _decide(
+    GrantedRequest granted,
+    Credential? credential,
+    Uri hop,
+    int followed,
+  ) {
+    final decision = granted.redirects.decide(
+      hop,
+      method: granted.proposed.method,
+      alreadyFollowed: followed,
+    );
+    if (decision case FollowRedirect(sendsSignIn: true, :final fetch)
+        when credential != null) {
+      final site = fetch.site;
+      if (!credential.origins.contains(site)) {
+        return RedirectNotFollowed(WhyNotFollowed.signInNotForOrigin, to: site);
+      }
+      final path = WebPath.parse(fetch.uri.path);
+      if (path == null || !credential.reaches(site, path)) {
+        return RedirectNotFollowed(WhyNotFollowed.outsideSignInPins, to: site);
+      }
+    }
+    return decision;
+  }
+
+  /// A 2xx from [at]: its created id, and its body as [request] asked. A
+  /// body that can't be kept still leaves the status and created id, since
+  /// those are what was done.
+  Outcome<WebResponse> _successful(
+    ProposedRequest request,
+    Origin at,
+    SuccessfulStatus status,
+    Uint8List? bytes,
+    List<Origin> redirects,
+  ) {
+    final signIn = request.signIn;
     final text = bytes == null
         ? null
         : utf8.decode(bytes, allowMalformed: true);
-    if (!ok) {
-      _log(
-        '${method.http} ${_withoutQuery(url)} '
-        '${signIn == null ? '' : 'as $signIn '}'
-        '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
-        '${r.status}: ${text == null ? 'body over $maxBodyBytes bytes' : _clip(text)}',
-      );
-    }
-    final created = ok && text != null ? credential?.created?.read(text) : null;
-    if (ok) {
-      // Site and created id only: a path holds conversation ids, a body
-      // whatever the site sent.
-      _log(
-        '${method.http} ${request.origin} ${signIn == null ? '' : 'as $signIn '}'
-        '${r.status}${created == null ? '' : ' created $created'}',
-      );
-    }
-    WebResponse response(ResponseBody body) => WebResponse(
-      status: r.status,
-      created: created,
-      refusedBecause: ok || text == null
-          ? null
-          : _word(credential?.refusedBecause?.read(text)),
-      body: body,
-      redirects: List.unmodifiable(redirects),
+    final created = text == null ? null : _signIns[signIn]?.created?.read(text);
+    // Site and created id only: a path holds conversation ids, a body
+    // whatever the site sent.
+    _log(
+      '${request.method.http} ${request.origin} '
+      '${signIn == null ? '' : 'as $signIn '}'
+      '$status${created == null ? '' : ' created $created'}',
     );
-    // A body that can't be kept still leaves the status and created id the
-    // site answered with, so those are what was done.
-    return switch (_keep(ok ? request.keep : BodyToKeep.none, bytes)) {
+    SuccessfulResponse response(ResponseBody body) => SuccessfulResponse(
+      status,
+      created: created,
+      body: body,
+      redirects: redirects,
+    );
+    return switch (_keep(request.keep, bytes)) {
       Ran(output: final kept) => Ran(response(kept)),
       NothingRan(:final why) || StoppedPartway(:final why) => StoppedPartway(
-        why: '${redirects.lastOrNull ?? request.origin}: $why',
+        why: '$at: $why',
         done: response(const NoBody()),
       ),
     };
   }
 
-  static const _redirects = {301, 302, 303, 307, 308};
+  /// A 1xx, 4xx or 5xx from [at], with the site's reason when the sign-in
+  /// says where its reply keeps one. The body is logged for whoever runs
+  /// the driver, by site alone.
+  Outcome<WebResponse> _unsuccessful(
+    ProposedRequest request,
+    Origin at,
+    UnsuccessfulStatus status,
+    Uint8List? bytes,
+    List<Origin> redirects,
+  ) {
+    final signIn = request.signIn;
+    final text = bytes == null
+        ? null
+        : utf8.decode(bytes, allowMalformed: true);
+    _log(
+      '${request.method.http} ${request.origin} '
+      '${signIn == null ? '' : 'as $signIn '}'
+      '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
+      '$status: ${text == null ? 'body over $maxBodyBytes bytes' : _clip(text)}',
+    );
+    return Ran(
+      UnsuccessfulResponse(
+        status,
+        refusedBecause: text == null
+            ? null
+            : _word(_signIns[signIn]?.refusedBecause?.read(text)),
+        redirects: redirects,
+      ),
+    );
+  }
 
   /// What of [bytes] to keep, as [keep] asks; [bytes] is null when the body
   /// ran past [maxBodyBytes].
@@ -480,11 +506,6 @@ final class WebRequestDriver {
   static String _pins(Credential credential, Origin origin) =>
       credential.pathPrefixes[origin]?.join(' ') ?? '/';
 
-  /// [url]'s site, or null when it is not an http(s) one.
-  static Origin? _origin(Uri url) => Origin.parse(
-    Uri(scheme: url.scheme, host: url.host, port: url.port).toString(),
-  );
-
   /// The authorization header's value for [credential]; throws
   /// [_TokenRefused] when the sign-in service will not issue a token.
   Future<String> _authorization(SignIn signIn, Credential credential) async {
@@ -516,10 +537,11 @@ final class WebRequestDriver {
     final HttpResult r;
     try {
       r = await _http(
-        Method.post,
-        app.tokenUrl,
-        {'content-type': 'application/x-www-form-urlencoded'},
-        app.tokenForm,
+        OutgoingChange(
+          ChangingMethod.post,
+          app.tokenUrl,
+          body: RequestBody(app.tokenForm, ContentType.formUrlEncoded),
+        ),
         _maxTokenBytes,
       );
     } on IOException catch (e) {
@@ -557,34 +579,6 @@ final class WebRequestDriver {
   /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
   static const _longestTokenLife = 24 * 60 * 60;
 
-  /// The only header a caller's request may carry. `host` and
-  /// `authorization` are the driver's own: dart:io sets `host` from the URL,
-  /// and the sign-in sets `authorization`. Left out on purpose: whatever
-  /// picks where a request lands behind a shared front end (`host`,
-  /// `x-forwarded-host`, `forwarded`, `x-original-url`, `:authority`) and
-  /// hop-by-hop or framing headers (`connection`, `te`, `upgrade`,
-  /// `keep-alive`, `proxy-connection`, `trailer`, `transfer-encoding`,
-  /// `content-length`), which dart:io manages for the connection and body.
-  static const _forwarded = {'content-type'};
-
-  /// The first of [headers] whose value is not a field value as HTTP
-  /// defines it (RFC 9110, 5.5): visible ASCII, with spaces and tabs only
-  /// between visible characters. Anything else `dart:io` refuses to send or
-  /// sends changed. Null when every one can be sent as it is. Every name
-  /// here is the driver's own or in [_forwarded].
-  static String? _unsendableValue(Map<String, String> headers) {
-    for (final MapEntry(:key, :value) in headers.entries) {
-      if (!_headerValue.hasMatch(value)) return key;
-    }
-    return null;
-  }
-
-  /// An HTTP token (RFC 9110, 5.6.2), which a header name must be.
-  static final _headerName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
-  static final _headerValue = RegExp(
-    r'^(?:[\x21-\x7e](?:[\t\x20-\x7e]*[\x21-\x7e])?)?$',
-  );
-
   /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
   /// protocol's own, so every token service gives it.
   static final _oauthError = ReplyField.parse('error')!;
@@ -597,14 +591,10 @@ final class WebRequestDriver {
       ? reason
       : '${reason.substring(0, 200)}…';
 
-  /// [Request.path] appended to its origin, or null when the result names
-  /// another site. [WebPath] already cannot, so this is the backstop for the
-  /// one place a secret would follow the request somewhere it was not
-  /// decided to go.
-  /// [url] as a log line may show it: a query can hold a token.
-  static Uri _withoutQuery(Uri url) =>
-      Uri(scheme: url.scheme, host: url.host, port: url.port, path: url.path);
-
+  /// [ProposedRequest.path] appended to its origin, or null when the result
+  /// names another site. [WebPath] already cannot, so this is the backstop
+  /// for the one place a secret would follow the request somewhere it was
+  /// not decided to go.
   static Uri? _url(ProposedRequest request) {
     final url = Uri.tryParse('${request.origin}${request.path.value}');
     if (url == null || Origin.parse(url.origin) != request.origin) return null;
@@ -637,19 +627,26 @@ final class _TokenRefused implements Exception {
 extension on Method {
   /// The method as an HTTP request line spells it.
   String get http => name.toUpperCase();
+
+  /// This method as one that changes something, or null for a GET.
+  ChangingMethod? get changing => switch (this) {
+    Method.get => null,
+    Method.post => ChangingMethod.post,
+    Method.put => ChangingMethod.put,
+    Method.patch => ChangingMethod.patch,
+    Method.delete => ChangingMethod.delete,
+  };
 }
 
 /// [HttpCall] over `dart:io`, giving up after ten seconds without progress.
 /// A redirect is answered, not followed: the driver decides which to
 /// follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
-Future<HttpResult> httpCall(
-  Method method,
-  Uri url,
-  Map<String, String> headers,
-  String body,
-  int maxBytes,
-) async {
+Future<HttpResult> httpCall(OutgoingRequest request, int maxBytes) async {
+  final (method, body) = switch (request) {
+    OutgoingGet() => (Method.get, null),
+    OutgoingChange(:final method, :final body) => (method.method, body),
+  };
   const quiet = Duration(seconds: 10);
   final client = HttpClient()
     ..connectionTimeout = quiet
@@ -658,12 +655,15 @@ Future<HttpResult> httpCall(
     // HttpCall to the driver.
     ..findProxy = (_) => 'DIRECT';
   try {
-    final req = await client.openUrl(method.http, url)
+    final req = await client.openUrl(method.http, request.url)
       ..followRedirects = false;
-    headers.forEach(req.headers.set);
-    // dart:io fixes a GET's length at 0 and refuses a body with an error
-    // that repeats it, so a GET's body is never written.
-    if (method != Method.get) req.add(utf8.encode(body));
+    if (request.authorization case final authorization?) {
+      req.headers.set(HttpHeaders.authorizationHeader, authorization);
+    }
+    if (body != null) {
+      req.headers.set(HttpHeaders.contentTypeHeader, body.contentType.value);
+      req.add(utf8.encode(body.text));
+    }
     final res = await req.close().timeout(quiet);
     final location = res.headers.value(HttpHeaders.locationHeader);
     final read = BytesBuilder(copy: false);

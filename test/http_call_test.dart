@@ -9,9 +9,11 @@ void main() {
   late HttpServer site;
   late HttpServer elsewhere;
   late List<String> reachedElsewhere;
+  late List<({Map<String, List<String>> headers, String body})> received;
 
   setUp(() async {
     reachedElsewhere = [];
+    received = [];
     elsewhere = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     elsewhere.listen((r) async {
       await r.drain<void>();
@@ -20,7 +22,9 @@ void main() {
     });
     site = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     site.listen((r) async {
-      await r.drain<void>();
+      final headers = <String, List<String>>{};
+      r.headers.forEach((name, values) => headers[name] = values);
+      received.add((headers: headers, body: await utf8.decoder.bind(r).join()));
       final status = int.tryParse(r.uri.queryParameters['status'] ?? '');
       if (status != null) {
         r.response
@@ -43,42 +47,48 @@ void main() {
 
   Uri url(String query) => Uri.parse('http://127.0.0.1:${site.port}/$query');
 
-  for (final (method, status) in [
-    (Method.get, 301),
-    (Method.get, 302),
-    (Method.get, 303),
-    (Method.get, 307),
-    (Method.get, 308),
-    (Method.post, 303),
-    (Method.put, 307),
+  final body = RequestBody('{}', ContentType.json);
+  // Built inside each test: the site's port is known only once it's up.
+  for (final (name, status, OutgoingRequest Function(Uri) send) in [
+    for (final status in [301, 302, 303, 307, 308])
+      ('GET', status, (Uri u) => OutgoingGet(u, authorization: 'Bearer token')),
+    (
+      'POST',
+      303,
+      (Uri u) => OutgoingChange(ChangingMethod.post, u, body: body),
+    ),
+    ('PUT', 307, (Uri u) => OutgoingChange(ChangingMethod.put, u, body: body)),
   ]) {
-    test(
-      'answers a ${method.name} redirect $status without following it',
-      () async {
-        final r = await httpCall(
-          method,
-          url('?status=$status'),
-          {'authorization': 'Bearer token', 'x-tool': 'header'},
-          '',
-          1 << 20,
-        );
-        expect(r.status, status);
-        expect(reachedElsewhere, isEmpty);
-      },
-    );
+    test('answers a $name redirect $status without following it', () async {
+      final r = await httpCall(send(url('?status=$status')), 1 << 20);
+      expect(r.status, status);
+      expect(reachedElsewhere, isEmpty);
+    });
   }
 
   test('carries out a request that is not redirected', () async {
-    final r = await httpCall(Method.post, url(''), {}, 'body', 1 << 20);
+    final r = await httpCall(
+      OutgoingChange(ChangingMethod.post, url(''), body: body),
+      1 << 20,
+    );
     expect(r.status, 200);
     expect(utf8.decode(r.body!), 'answered');
   });
 
-  // dart:io refuses a GET's body with an error that repeats it, so the
-  // body would reach whatever logs the error.
-  test('never writes a GET body', () async {
-    final r = await httpCall(Method.get, url(''), {}, 'SECRET', 1 << 20);
-    expect(r.status, 200);
+  test('sends only the body, its content type and the sign-in', () async {
+    await httpCall(
+      OutgoingChange(
+        ChangingMethod.post,
+        url(''),
+        authorization: 'Bearer token',
+        body: RequestBody('{"a":1}', ContentType.json),
+      ),
+      1 << 20,
+    );
+    final seen = received.single;
+    expect(seen.headers['authorization'], ['Bearer token']);
+    expect(seen.headers['content-type'], ['application/json']);
+    expect(seen.body, '{"a":1}');
   });
 
   // As if `http_proxy` named a proxy: dart:io's default would send the
@@ -98,10 +108,12 @@ void main() {
       await proxy.close(force: true);
     });
     final r = await httpCall(
-      Method.post,
-      url(''),
-      {'authorization': 'Bearer token'},
-      'body',
+      OutgoingChange(
+        ChangingMethod.post,
+        url(''),
+        authorization: 'Bearer token',
+        body: body,
+      ),
       1 << 20,
     );
     expect(utf8.decode(r.body!), 'answered');

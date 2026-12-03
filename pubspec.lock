@@ -180,11 +180,12 @@ packages:
   is_web_request_vocabulary:
     dependency: "direct main"
     description:
-      name: is_web_request_vocabulary
-      sha256: "1ba801121f8a5173508ff97d3a413dbc29c4f8e4597a105548c0fc3fefe7086b"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.1"
+      path: "."
+      ref: "4782d5b"
+      resolved-ref: "4782d5bcea1c6c507aa5e6745850764bc6013313"
+      url: "https://github.com/intersyntactic/web_request_vocabulary"
+    source: git
+    version: "0.2.0"
   lints:
     dependency: "direct dev"
     description:

@@ -28,8 +28,8 @@ const nothingRan = '{"kind":"nothingRan"';
 typedef Sent = ({
   Method method,
   Uri url,
-  Map<String, String> headers,
-  String body,
+  String? authorization,
+  RequestBody? body,
 });
 
 void main() {
@@ -43,14 +43,22 @@ void main() {
 
   /// Answers every send with 201 and the request's path as what it made,
   /// or `/refuse` with 400 and why.
-  Future<HttpResult> echo(
-    Method method,
-    Uri url,
-    Map<String, String> headers,
-    String body,
-    int _,
-  ) async {
-    sent.add((method: method, url: url, headers: headers, body: body));
+  Future<HttpResult> echo(OutgoingRequest request, int _) async {
+    final url = request.url;
+    sent.add(switch (request) {
+      OutgoingGet() => (
+        method: Method.get,
+        url: url,
+        authorization: request.authorization,
+        body: null,
+      ),
+      OutgoingChange(:final method, :final body) => (
+        method: method.method,
+        url: url,
+        authorization: request.authorization,
+        body: body,
+      ),
+    });
     final (status, reply) = url.path == '/refuse'
         ? (
             400,
@@ -98,39 +106,35 @@ void main() {
     await start();
     final out = await CallerOverSocket(socket).carryOutWebRequest(
       grantedWholeSite(
-        ProposedRequest(
+        ProposedRequest.change(
           api,
-          method: Method.post,
+          method: ChangingMethod.post,
           path: WebPath.parse('/v3/things')!,
           signIn: bot,
-          headers: {'content-type': 'application/json'},
-          body: '{"a":1}',
+          body: RequestBody('{"a":1}', ContentType.json),
         ),
       ),
     );
-    final answer = (out as Ran<WebResponse>).output;
-    expect(answer.status, 201);
+    final answer = (out as Ran<WebResponse>).output as SuccessfulResponse;
+    expect(answer.status.code, 201);
     expect(answer.created, '/v3/things');
-    expect(answer.refusedBecause, isNull);
     final r = sent.single;
     expect(r.method, Method.post);
     expect(r.url, Uri.parse('https://api.example/v3/things'));
-    expect(r.headers, {
-      'content-type': 'application/json',
-      'authorization': 'Bearer t0ken',
-    });
-    expect(r.body, '{"a":1}');
+    expect(r.authorization, 'Bearer t0ken');
+    expect(r.body?.text, '{"a":1}');
+    expect(r.body?.contentType, ContentType.json);
   });
 
   test('carries why a destination refused back across the socket', () async {
     await start();
     final out = await CallerOverSocket(socket).carryOutWebRequest(
       grantedWholeSite(
-        ProposedRequest(api, path: WebPath.parse('/refuse')!, signIn: bot),
+        ProposedRequest.get(api, path: WebPath.parse('/refuse')!, signIn: bot),
       ),
     );
-    final answer = (out as Ran<WebResponse>).output;
-    expect(answer.status, 400);
+    final answer = (out as Ran<WebResponse>).output as UnsuccessfulResponse;
+    expect(answer.status.code, 400);
     expect(answer.refusedBecause, 'BadArgument');
   });
 
@@ -141,7 +145,7 @@ void main() {
     // sent is what shows nothing ran.
     await expectLater(
       CallerOverSocket(socket)
-          .carryOutWebRequest(grantedWholeSite(ProposedRequest(api))),
+          .carryOutWebRequest(grantedWholeSite(ProposedRequest.get(api))),
       throwsA(isA<NoAnswer>()),
     );
     expect(sent, isEmpty);
@@ -158,7 +162,7 @@ void main() {
     );
     await expectLater(
       CallerOverSocket(socket)
-          .carryOutWebRequest(grantedWholeSite(ProposedRequest(api))),
+          .carryOutWebRequest(grantedWholeSite(ProposedRequest.get(api))),
       throwsA(isA<NoAnswer>()),
     );
     expect(sent, isEmpty);
@@ -168,69 +172,55 @@ void main() {
     ]);
   });
 
-  test('refuses a request carrying a credential', () async {
+  /// A granted GET of the whole of api.example, as the wire carries one.
+  Map<String, Object?> wire([Map<String, Object?> change = const {}]) => {
+    'origin': 'https://api.example',
+    'method': 'get',
+    'path': '',
+    'redirects': {'rule': 'none'},
+    ...change,
+  };
+
+  // A request has no headers to carry: one that names any, a credential
+  // among them, is not a request.
+  test('refuses a request carrying headers, never repeating them', () async {
     await start();
     final answer = await raw(
-      jsonEncode({
-        'origin': 'https://api.example',
-        'method': 'get',
-        'path': '',
-        'grantedPathPrefix': '/',
-        'headers': {'Authorization': 'Bearer stolen'},
-      }),
+      jsonEncode(
+        wire({
+          'headers': {'Authorization': 'Bearer stolen'},
+        }),
+      ),
     );
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('headers'));
+    expect(answer, isNot(contains('stolen')));
     expect(sent, isEmpty);
   });
 
-  // HTTP sends one of two names that differ only in case, so the airlock
-  // could check one value while the other is sent.
-  test('refuses a request naming one header twice, ignoring case', () async {
-    await start();
-    final answer = await raw(
-      jsonEncode({
-        'origin': 'https://api.example',
-        'method': 'get',
-        'path': '',
-        'grantedPathPrefix': '/',
-        'headers': {'content-type': 'text/plain', 'Content-Type': 'text/html'},
-      }),
-    );
-    expect(answer, startsWith(nothingRan));
-    expect(answer, contains('already named'));
-    expect(sent, isEmpty);
-  });
-
-  // A request with no grant is refused rather than read as `/`.
+  // A request with no grant is refused rather than read as following none.
   test('refuses a request carrying no grant', () async {
     await start();
-    final answer = await raw(
-      jsonEncode({
-        'origin': 'https://api.example',
-        'method': 'get',
-        'path': '/a',
-        'headers': <String, String>{},
-      }),
-    );
+    final answer = await raw(jsonEncode(wire()..remove('redirects')));
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('grantedPathPrefix: missing'));
+    expect(answer, contains('redirects: missing'));
     expect(sent, isEmpty);
   });
 
   test('refuses a request whose path its grant does not cover', () async {
     await start();
     final answer = await raw(
-      jsonEncode({
-        'origin': 'https://api.example',
-        'method': 'get',
-        'path': '/b/x',
-        'grantedPathPrefix': '/a/',
-        'headers': <String, String>{},
-      }),
+      jsonEncode(
+        wire({
+          'path': '/b/x',
+          'redirects': {
+            'rule': 'stayUnder',
+            'under': {'origin': 'https://api.example', 'pathPrefix': '/a/'},
+          },
+        }),
+      ),
     );
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('not under'));
+    expect(answer, contains('does not cover'));
     expect(sent, isEmpty);
   });
 
@@ -248,14 +238,7 @@ void main() {
     await start();
     for (final path in ['@evil.example/x', '//evil.example/x', '/a/../b']) {
       final answer = await raw(
-        jsonEncode({
-          'origin': 'https://api.example',
-          'method': 'get',
-          'path': path,
-          'grantedPathPrefix': '/',
-          'signIn': 'some-bot',
-          'headers': <String, String>{},
-        }),
+        jsonEncode(wire({'path': path, 'signIn': 'some-bot'})),
       );
       expect(answer, startsWith(nothingRan));
     }
@@ -264,26 +247,21 @@ void main() {
 
   // dart:io throws on these as it sets the header, after the connection
   // is open; uncaught, that ended the driver.
-  test('refuses a header HTTP cannot carry, sending nothing', () async {
+  test('refuses a content type HTTP cannot carry, sending nothing', () async {
     await start();
-    for (final (headers, why) in [
-      ({'content-type': 'café'}, 'header content-type cannot be sent'),
-      ({'content-type': 'one\r\nx-b: two'}, 'header content-type cannot be'),
-      ({'host': 'other.example'}, 'header host is not one the driver forwards'),
-      ({'x\nb': 'v'}, 'a header name is not an HTTP token'),
-    ]) {
+    for (final type in ['café', 'one\r\nx-b: two', ' text/plain']) {
       final answer = await raw(
-        jsonEncode({
-          'origin': 'https://api.example',
-          'method': 'get',
-          'path': '',
-          'grantedPathPrefix': '/',
-          'signIn': 'some-bot',
-          'headers': headers,
-        }),
+        jsonEncode(
+          wire({
+            'method': 'post',
+            'signIn': 'some-bot',
+            'body': {'text': '{}', 'contentType': type},
+          }),
+        ),
       );
       expect(answer, startsWith(nothingRan));
-      expect(answer, contains(why));
+      expect(answer, contains('not a media type'));
+      expect(answer, isNot(contains('x-b')));
     }
     expect(sent, isEmpty);
   });
@@ -292,14 +270,15 @@ void main() {
     await start();
     final answer = await rawBytes([
       ...utf8.encode(
-        '{"origin":"https://api.example","method":"get","path":"",'
-        '"grantedPathPrefix":"/","headers":{"x-a":"',
+        '{"origin":"https://api.example","method":"post","path":"",'
+        '"redirects":{"rule":"none"},'
+        '"body":{"contentType":"text/plain","text":"',
       ),
       0xff,
       ...utf8.encode('"}}'),
     ]);
-    // Refused as unreadable, not as the header a lenient decode would
-    // have made of the byte.
+    // Refused as unreadable, not as the body a lenient decode would have
+    // made of the byte.
     expect(answer, startsWith(nothingRan));
     expect(answer, contains('not a request'));
     expect(sent, isEmpty);
@@ -313,15 +292,15 @@ void main() {
       caller: me,
       socket: socket,
       log: lines.add,
-      http: (method, url, headers, body, maxBytes) async {
-        if (calls++ == 0) throw StateError('saw ${headers['authorization']}');
-        return echo(method, url, headers, body, maxBytes);
+      http: (request, maxBytes) async {
+        if (calls++ == 0) throw StateError('saw ${request.authorization}');
+        return echo(request, maxBytes);
       },
     );
     addTearDown(driver.close);
     final caller = CallerOverSocket(socket);
     final request = grantedWholeSite(
-      ProposedRequest(api, path: WebPath.parse('/x')!, signIn: bot),
+      ProposedRequest.get(api, path: WebPath.parse('/x')!, signIn: bot),
     );
     final failed = await caller.carryOutWebRequest(request);
     // It may have gone out before the error, so what it did is not known.
@@ -339,7 +318,7 @@ void main() {
     for (final path in ['/x', '/refuse']) {
       final out = await caller.carryOutWebRequest(
         grantedWholeSite(
-          ProposedRequest(api, path: WebPath.parse(path)!, signIn: bot),
+          ProposedRequest.get(api, path: WebPath.parse(path)!, signIn: bot),
         ),
       );
       expect(out, isA<Ran<WebResponse>>());
@@ -359,7 +338,7 @@ void main() {
     await start();
     expect(
       await CallerOverSocket(socket)
-          .carryOutWebRequest(grantedWholeSite(ProposedRequest(api))),
+          .carryOutWebRequest(grantedWholeSite(ProposedRequest.get(api))),
       isA<Ran<WebResponse>>(),
     );
   });

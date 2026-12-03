@@ -15,10 +15,16 @@ final me = UserId.parse(myUid)!;
 
 final wholeSite = PathPrefix.parse('/')!;
 
-/// [proposed] granted the whole of its site, as a rule naming no path
-/// grants it.
-GrantedRequest grantedWholeSite(ProposedRequest proposed) =>
-    GrantedRequest.under(proposed, wholeSite);
+/// [proposed] granted the whole of its site, following redirects that stay
+/// on it, as a rule naming no path grants it.
+GrantedRequest grantedWholeSite(ProposedRequest proposed) => granted(
+  proposed,
+  RedirectsStayUnder(AddressPrefix.of(proposed.origin, wholeSite)),
+);
+
+/// [proposed] granted under [rule], which the test means to be valid.
+GrantedRequest granted(ProposedRequest proposed, RedirectRule rule) =>
+    GrantedRequest.under(proposed, rule)!;
 
 /// A Unix socket in a folder of its own, removed when the test ends. A
 /// Unix socket's path is short on macOS, so not under the test's own temp
@@ -67,12 +73,44 @@ final class NoAnswer implements Exception {
   String toString() => 'no answer: $why';
 }
 
+/// A fake site, written against one call's parts: its [method], [url], the
+/// headers [httpCall] would set and its body, empty when it has none.
+typedef FakeSite = Future<HttpResult> Function(
+  Method method,
+  Uri url,
+  Map<String, String> headers,
+  String body,
+  int maxBytes,
+);
+
+/// [site] as the [HttpCall] the driver takes.
+HttpCall callingFake(FakeSite site) =>
+    (request, maxBytes) => switch (request) {
+      OutgoingGet() => site(
+        Method.get,
+        request.url,
+        {'authorization': ?request.authorization},
+        '',
+        maxBytes,
+      ),
+      OutgoingChange(:final method, :final body) => site(
+        method.method,
+        request.url,
+        {
+          'authorization': ?request.authorization,
+          'content-type': ?body?.contentType.value,
+        },
+        body?.text ?? '',
+        maxBytes,
+      ),
+    };
+
 /// Starts a [WebRequestDriver] for this process's user on a fresh socket,
 /// closed when the test ends, and returns a caller of it, so every request
 /// and answer crosses the wire.
 Future<CarriesOutWebRequests> startDriver(
   Map<SignIn, Credential> signIns, {
-  HttpCall? http,
+  FakeSite? http,
   DateTime Function()? now,
   void Function(String line)? log,
   int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
@@ -82,7 +120,7 @@ Future<CarriesOutWebRequests> startDriver(
     signIns,
     caller: me,
     socket: socket,
-    http: http,
+    http: http == null ? null : callingFake(http),
     now: now,
     log: log,
     maxBodyBytes: maxBodyBytes,
