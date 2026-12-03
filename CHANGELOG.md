@@ -16,7 +16,6 @@ On is_web_request_vocabulary 0.2.0.
 - An answer from a host fetched without the sign-in is read for nothing:
   no `created`, no `refusedBecause`, and its body is not logged, since its
   error can repeat the signed address it was sent.
-- Requires is_web_address_vocabulary ^0.1.4.
 - A redirect not followed is the response, `RedirectNotFollowedResponse`
   with the driver's reason, not `StoppedPartway`.
 - Responses are `SuccessfulResponse`, `UnsuccessfulResponse` or
