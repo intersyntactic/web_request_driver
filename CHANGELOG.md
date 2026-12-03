@@ -33,9 +33,10 @@
   a request that drops or answers non-2xx is logged by site and path.
 - A credential error about a pinned site names the site as parsed, not the
   file's own text for it.
-- Requires is_web_address_vocabulary ^0.1.3, whose decoders no longer
+- Requires is_web_address_vocabulary ^0.1.4, whose decoders no longer
   copy the text they refuse into an error, where a signed URL's token
-  could reach a log.
+  could reach a log, and whose `Origin.parse` refuses a port outside
+  1 to 65535 rather than accepting it or throwing.
 - Installs as a command: `dart pub global activate is_web_request_driver`
   puts `web_request_driver` on the PATH, which runs the service.
 
