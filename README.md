@@ -40,53 +40,64 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
 3. **The driver signs the request.** It does this the way the sign-in's kind
    says, and keeps any token until five minutes before it expires. Concurrent
    web requests share a single fetch.
-4. **It reads what the destination made.** That becomes `WebResponse.created`: the
-   field the sign-in names, taken from a 2xx JSON reply.
+4. **It reads what the destination made.** That becomes
+   `SuccessfulResponse.created`: the field the sign-in names, taken from a
+   2xx JSON reply.
 
 5. **It says why a destination refused.** A failure moves a piece of
    information of its own: why. A `400`'s body names the problem, and a
    refused token's names the cause (`AADSTS7000215` is a wrong secret).
    The logbook keeps what it's given for good, so it gets **a word, not the
-   body**. `WebResponse.refusedBecause` is the one field the sign-in names as its
-   reason, such as `error.code` → `ConversationNotFound`. A refused token's
-   `NothingRan` reason carries OAuth's own `error` code, such as
-   `invalid_client`. The whole body goes only to the driver's log, for
+   body**. `UnsuccessfulResponse.refusedBecause` is the one field the sign-in
+   names as its reason, such as `error.code` → `ConversationNotFound`. A
+   refused token's `NothingRan` reason carries OAuth's own `error` code, such
+   as `invalid_client`. The whole body goes only to the driver's log, for
    whoever runs it. The service logs to stdout, which is the journal on the
-   box, and bodies are clipped to 2,000 characters. A successful reply gets
-   one line: method, site, sign-in, status and created id, never its path
-   (which holds conversation ids) or body. A token service's 200 is never
-   logged, since that body is the token.
+   box, and bodies are clipped to 2,000 characters. Every log line names a
+   site, never a path or query: a path holds conversation ids, and either
+   can carry a token however it is encoded. A successful reply gets one
+   line: method, site, sign-in, status and created id. A token service's
+   200 is never logged, since that body is the token.
 6. **It keeps a body only when asked.** `ProposedRequest.keep` says `none`, `text`
    or `bytes`, and only a 2xx body is kept. A body over `maxBodyBytes`
    (16 MiB unless the program sets it) is never read past the limit, and
    asking to keep one is `StoppedPartway`, as is asking for text that isn't
    UTF-8.
-7. **It follows a redirect only where the sign-in goes.** Only a GET's
-   redirect is followed, since a GET changes nothing; any other method gets
-   the redirect as its answer. The next site must be one in the sign-in's
-   file (with no sign-in, the site the request was decided for), there are
-   at most three hops, and the sign-in's secret goes only to the site the
-   request was decided for, never across a hop to another. A hop on the
-   request's own site must stay under the path prefix its rule granted,
-   `GrantedRequest.grantedPathPrefix`; a rule for a whole site grants `/`,
-   which covers every path on it. Every hop is in
-   `WebResponse.redirects` as its site and path, without the query, since
-   a pre-authenticated download address carries its token there. Anything
-   else is `StoppedPartway`, and nothing is sent to the site it pointed at.
+7. **It follows a redirect only as the grant says.** The airlock grants each
+   request a `RedirectRule`, and the driver follows a hop only when
+   `RedirectRule.decide` says to. Only a GET's redirect is ever followed,
+   since a GET changes nothing.
+   - `RedirectsStayUnder` follows up to three hops that stay under one
+     site's path prefix, each with no query, carrying the sign-in. Such a
+     hop must also stay where the sign-in reaches: one of its `origins`,
+     and under its `pathPrefixes` there.
+   - `RedirectsTo` follows exactly one hop, to one named https site, with
+     no sign-in. That is a signed download address, such as Microsoft
+     Graph's file content, whose query carries its own permission. The
+     sign-in need not list that site, since its secret never goes there.
+   - `FollowsNoRedirect` follows none.
 
-`Ran(WebResponse)` means the request left the home and got a reply, whatever its
-status. Anything else splits on whether the request was sent:
+   Every hop followed is in `WebResponse.redirects` as its site alone. A
+   redirect it does not follow is the response: a
+   `RedirectNotFollowedResponse` with the status and why (`otherOrigin`,
+   `outsidePrefix`, `outsideSignInPins`, `tooManyRedirects` and so on), and
+   nothing is sent to where it pointed.
+
+`Ran(WebResponse)` means the request left the home and got a reply, whatever
+its status: a `SuccessfulResponse` for a 2xx, an `UnsuccessfulResponse` for
+a 1xx, 4xx or 5xx, or a `RedirectNotFollowedResponse`. Anything else splits
+on whether the request was sent:
 
 - `NothingRan` means it never left the driver: an unknown sign-in, a
-  foreign origin or path, a header the driver doesn't forward, or a token
-  the sign-in service wouldn't issue. It
-  is safe to retry.
+  foreign origin or path, or a token the sign-in service wouldn't issue.
+  It is safe to retry.
 - `StoppedPartway` means it was sent and stopped before a reply could be
-  kept: the connection dropped or timed out, a GET's redirect couldn't be
-  followed, or the body couldn't be kept as asked. It is never safe to
-  retry, since a POST may already have done its work. `done` is the last
-  answer that arrived (its status and created id, without a body), or
-  null when none did.
+  kept: the connection dropped or timed out, or the body couldn't be kept
+  as asked. It is never safe to retry, since a POST may already have done
+  its work. `done` is the 2xx that arrived, without its body, when the body
+  was what couldn't be kept; otherwise null. A hop that drops after a
+  redirect was followed has no `done` either: only a GET follows, so
+  nothing was changed.
 
 A reason can leave the machine, shown to the person who asked, so
 it names a site but never an address's query or anything the site sent: a
@@ -118,9 +129,9 @@ reply made, and `refusedBecause`, naming why a non-2xx reply refused. Either
 reads text, or a whole number as its digits.
 
 A kind may also take `pathPrefixes`, an object from some of its `origins`
-to the path prefixes it reaches there. A request, and every redirect, to a
-site listed there must be under one of them; a site not listed is bounded
-only by `origins`. A prefix ends in `/` and covers only longer paths. This
+to the path prefixes it reaches there. A request, and every redirect that
+carries the sign-in, to a site listed there must be under one of them; a
+site not listed is bounded only by `origins`. A prefix ends in `/` and covers only longer paths. This
 bounds a broad token in the one place that holds it, whatever the request
 was granted.
 
@@ -178,22 +189,22 @@ configured for one. A caller writes one request per connection and closes
 its side. The service answers one line and closes. Both are the vocabularies' own JSON
 (`encodeGrantedRequest`, `encodeOutcome` with `encodeWebResponse`), shared
 with the airlock, so neither side keeps a codec of its own. A request
-with no `grantedPathPrefix`, or one that doesn't cover its path, is
+with no `redirects` rule, or one whose rule doesn't cover it, is
 `nothingRan`:
 
 ```
-→ {"origin":"https://…","method":"post","path":"/…","grantedPathPrefix":"/…/","signIn":"…","headers":{…},"body":"…"}
-← {"kind":"ran","output":{"status":201,"created":"…","refusedBecause":null}}
+→ {"origin":"https://…","method":"post","path":"/…","signIn":"…","body":{"text":"…","contentType":"application/json"},"redirects":{"rule":"none"}}
+← {"kind":"ran","output":{"outcome":"successful","status":201,"created":"…"}}
+← {"kind":"ran","output":{"outcome":"redirectNotFollowed","status":302,"notFollowed":{"why":"otherOrigin","to":"https://…"}}}
 ← {"kind":"nothingRan","why":"…"}
-← {"kind":"stoppedPartway","why":"…","done":{"status":201,…}}
+← {"kind":"stoppedPartway","why":"…"}
 ```
 
-A request's only header may be `content-type`, its value visible ASCII
-with no space or tab at either end. Any other header is `nothingRan`,
-never dropped, since a request without a header it named can mean
-something else. `host` comes from the URL and `authorization`
-from the sign-in, so a request can't name the backend a shared front end
-sends it to while it carries a bearer.
+A request carries no headers of its own. It sends its body's
+`contentType` as `content-type`, `host` comes from the URL and
+`authorization` from the sign-in, so a request can't name the backend a
+shared front end sends it to while it carries a bearer. A GET can't carry
+a body.
 
 A web request that got a 4xx reply still `ran`. A path that would name
 another site can't be built as a `WebPath`, and the socket refuses one

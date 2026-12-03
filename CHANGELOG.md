@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.17.0
+
+On is_web_request_vocabulary 0.2.0.
+
+- A request carries no headers. Its body is a `RequestBody` whose typed
+  `ContentType` is the only header of the caller's that is sent, so the
+  header allowlist and its checks are gone. A GET can't carry a body.
+- Redirects follow the grant's `RedirectRule`: `RedirectsStayUnder` (up
+  to three hops under one site's path prefix, no query, with the sign-in,
+  and within the sign-in's own origins and pins), `RedirectsTo` (one hop
+  to one named https site, without the sign-in, as a signed download
+  needs) or `FollowsNoRedirect`. A sign-in no longer has to list a site
+  its secret is not sent to.
+- An answer from a host fetched without the sign-in is read for nothing:
+  no `created`, no `refusedBecause`, and its body is not logged, since its
+  error can repeat the signed address it was sent.
+- A redirect not followed is the response, `RedirectNotFollowedResponse`
+  with the driver's reason, not `StoppedPartway`.
+- Responses are `SuccessfulResponse`, `UnsuccessfulResponse` or
+  `RedirectNotFollowedResponse`, with a typed status and a `created` that
+  is a `CreatedId`, never empty. A status outside
+  100 to 599 is `StoppedPartway`.
+- `WebResponse.redirects` and every log line name sites only: a path can
+  carry a token however it is encoded.
+- `HttpCall` takes an `OutgoingRequest`: `OutgoingGet`, which has no body,
+  or `OutgoingChange`.
+
 ## 0.16.0
 
 - A request may carry only the header `content-type`. Any other is

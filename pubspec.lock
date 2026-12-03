@@ -181,10 +181,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_web_request_vocabulary
-      sha256: "1ba801121f8a5173508ff97d3a413dbc29c4f8e4597a105548c0fc3fefe7086b"
+      sha256: b7d03430f2a5bac0a4efce3aa836be1141d1dd5ce3543e2fdb7d53a234d9ff75
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.1"
+    version: "0.2.0"
   lints:
     dependency: "direct dev"
     description:
