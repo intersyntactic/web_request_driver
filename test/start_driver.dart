@@ -83,10 +83,15 @@ typedef FakeSite = Future<HttpResult> Function(
   int maxBytes,
 );
 
-/// [site] as the [HttpCall] the driver takes.
-HttpCall callingFake(FakeSite site) =>
+/// [site] as the [HttpCall] the driver takes. A hop that must stay outside
+/// the local network is refused, reaching nothing, when its host is one of
+/// [localHosts], as if every address it resolved to were local.
+HttpCall callingFake(FakeSite site, {Set<String> localHosts = const {}}) =>
     (request, maxBytes) => switch (request) {
-      OutgoingGet() => site(
+      OutgoingGetOutsideLocalNetwork(:final url)
+          when localHosts.contains(url.host) =>
+        throw LocalNetworkAddressRefused(url.host),
+      OutgoingGet() || OutgoingGetOutsideLocalNetwork() => site(
         Method.get,
         request.url,
         {'authorization': ?request.authorization},
@@ -107,10 +112,12 @@ HttpCall callingFake(FakeSite site) =>
 
 /// Starts a [WebRequestDriver] for this process's user on a fresh socket,
 /// closed when the test ends, and returns a caller of it, so every request
-/// and answer crosses the wire.
+/// and answer crosses the wire. [localHosts] are as [callingFake] takes
+/// them.
 Future<CarriesOutWebRequests> startDriver(
   Map<SignIn, Credential> signIns, {
   FakeSite? http,
+  Set<String> localHosts = const {},
   DateTime Function()? now,
   void Function(String line)? log,
   int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
@@ -120,7 +127,7 @@ Future<CarriesOutWebRequests> startDriver(
     signIns,
     caller: me,
     socket: socket,
-    http: http == null ? null : callingFake(http),
+    http: http == null ? null : callingFake(http, localHosts: localHosts),
     now: now,
     log: log,
     maxBodyBytes: maxBodyBytes,

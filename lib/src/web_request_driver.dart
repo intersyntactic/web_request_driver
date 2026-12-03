@@ -57,6 +57,25 @@ final class OutgoingChange extends OutgoingRequest {
   final RequestBody? body;
 }
 
+/// A GET of a hop under [RedirectsToAnyPublicSite]: never with a sign-in,
+/// and connected only to an address [isLocalNetworkAddress] passes. An
+/// [HttpCall] that finds none throws [LocalNetworkAddressRefused] before
+/// any byte is sent.
+final class OutgoingGetOutsideLocalNetwork extends OutgoingRequest {
+  const OutgoingGetOutsideLocalNetwork(super.url);
+}
+
+/// Every address [host] resolved to is on the local network, so an
+/// [OutgoingGetOutsideLocalNetwork] was not sent.
+final class LocalNetworkAddressRefused implements Exception {
+  const LocalNetworkAddressRefused(this.host);
+
+  final String host;
+
+  @override
+  String toString() => '$host resolves only to the local network';
+}
+
 /// The web request driver: a service on a Unix socket that only the
 /// airlock's user may call. It runs as its own user, so a sign-in's secret
 /// is readable by this process and no other: not the airlock, not another
@@ -253,9 +272,7 @@ final class WebRequestDriver {
   ) async {
     try {
       socket.add(
-        utf8.encode(
-          '${jsonEncode(outcome.toJson(encodeWebResponse))}\n',
-        ),
+        utf8.encode('${jsonEncode(outcome.toJson(encodeWebResponse))}\n'),
       );
       await socket.close();
     } on SocketException {
@@ -320,10 +337,24 @@ final class WebRequestDriver {
     // From here on the request has gone out, so a stop is partway. Its
     // done is null: before an answer nothing is known, and after a
     // followed redirect, which only a GET makes, nothing was changed.
+    // The 3xx that sent the request to [at], once a redirect is followed.
+    RedirectStatus? redirectedBy;
     while (true) {
       final HttpResult r;
       try {
         r = await _http(send, maxBodyBytes);
+      } on LocalNetworkAddressRefused {
+        // Only a followed hop is sent outside the local network, and none
+        // of it was sent, so it is the redirect that was not followed.
+        if (redirectedBy == null) rethrow;
+        _log('${method.http} $at: hop refused, local network address');
+        return Ran(
+          RedirectNotFollowedResponse(
+            redirectedBy,
+            RedirectNotFollowed(WhyNotFollowed.localNetworkAddress, to: at),
+            redirects: redirects.sublist(0, redirects.length - 1),
+          ),
+        );
       } on IOException catch (e) {
         _log('${method.http} $at: ${_failure(e)}');
         return StoppedPartway(why: '$at: ${_failure(e)}', done: null);
@@ -376,11 +407,19 @@ final class WebRequestDriver {
             case FollowRedirect(:final fetch, :final sendsSignIn):
               redirects.add(fetch.site);
               at = fetch.site;
+              redirectedBy = status;
               withoutSignIn = !sendsSignIn;
-              send = OutgoingGet(
-                fetch.uri,
-                authorization: sendsSignIn ? authorization : null,
-              );
+              send = switch (granted.redirects) {
+                RedirectsToAnyPublicSite() => OutgoingGetOutsideLocalNetwork(
+                  fetch.uri,
+                ),
+                FollowsNoRedirect() ||
+                RedirectsStayUnder() ||
+                RedirectsTo() => OutgoingGet(
+                  fetch.uri,
+                  authorization: sendsSignIn ? authorization : null,
+                ),
+              };
           }
       }
     }
@@ -661,10 +700,23 @@ extension on Method {
 /// A redirect is answered, not followed: the driver decides which to
 /// follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
-Future<HttpResult> httpCall(OutgoingRequest request, int maxBytes) async {
-  final (method, body) = switch (request) {
-    OutgoingGet() => (Method.get, null),
-    OutgoingChange(:final method, :final body) => (method.method, body),
+///
+/// An [OutgoingGetOutsideLocalNetwork] resolves its host with [lookUp] and
+/// connects only to an address [isLocal] refuses, verifying https against
+/// the host's name, trusting what [trusted] does (the system's roots by
+/// default).
+Future<HttpResult> httpCall(
+  OutgoingRequest request,
+  int maxBytes, {
+  Future<List<InternetAddress>> Function(String host) lookUp =
+      InternetAddress.lookup,
+  bool Function(List<int> rawAddress) isLocal = isLocalNetworkAddress,
+  SecurityContext? trusted,
+}) async {
+  final (method, body, outsideLocalNetwork) = switch (request) {
+    OutgoingGet() => (Method.get, null, false),
+    OutgoingGetOutsideLocalNetwork() => (Method.get, null, true),
+    OutgoingChange(:final method, :final body) => (method.method, body, false),
   };
   const quiet = Duration(seconds: 10);
   final client = HttpClient()
@@ -673,6 +725,15 @@ Future<HttpResult> httpCall(OutgoingRequest request, int maxBytes) async {
     // route nobody decided. A deployment that needs one passes its own
     // HttpCall to the driver.
     ..findProxy = (_) => 'DIRECT';
+  if (outsideLocalNetwork) {
+    client.connectionFactory = (url, _, _) => _connectOutsideLocalNetwork(
+      url,
+      lookUp: lookUp,
+      isLocal: isLocal,
+      trusted: trusted,
+      quiet: quiet,
+    );
+  }
   try {
     final req = await client.openUrl(method.http, request.url)
       ..followRedirects = false;
@@ -704,4 +765,40 @@ Future<HttpResult> httpCall(OutgoingRequest request, int maxBytes) async {
   } finally {
     client.close(force: true);
   }
+}
+
+/// A connection to [url]'s host at an address [isLocal] refuses, tried in
+/// the order [lookUp] gave them. TLS runs here, not in `dart:io`, which
+/// uses a factory's socket as it is: [SecureSocket.secure] checks the
+/// certificate against the host's name, never the address connected to.
+Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
+  Uri url, {
+  required Future<List<InternetAddress>> Function(String host) lookUp,
+  required bool Function(List<int> rawAddress) isLocal,
+  required SecurityContext? trusted,
+  required Duration quiet,
+}) async {
+  final host = url.host;
+  final outside = [
+    for (final address in await lookUp(host).timeout(quiet))
+      if (!isLocal(address.rawAddress)) address,
+  ];
+  if (outside.isEmpty) throw LocalNetworkAddressRefused(host);
+  Future<Socket> connect() async {
+    SocketException? last;
+    for (final address in outside) {
+      final Socket socket;
+      try {
+        socket = await Socket.connect(address, url.port, timeout: quiet);
+      } on SocketException catch (e) {
+        last = e;
+        continue;
+      }
+      if (!url.isScheme('https')) return socket;
+      return SecureSocket.secure(socket, host: host, context: trusted);
+    }
+    throw last ?? SocketException('no address for $host');
+  }
+
+  return ConnectionTask.fromSocket(connect(), () {});
 }

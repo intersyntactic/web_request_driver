@@ -46,7 +46,7 @@ void main() {
   Future<HttpResult> echo(OutgoingRequest request, int _) async {
     final url = request.url;
     sent.add(switch (request) {
-      OutgoingGet() => (
+      OutgoingGet() || OutgoingGetOutsideLocalNetwork() => (
         method: Method.get,
         url: url,
         authorization: request.authorization,

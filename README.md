@@ -75,6 +75,15 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
      no sign-in. That is a signed download address, such as Microsoft
      Graph's file content, whose query carries its own permission. The
      sign-in need not list that site, since its secret never goes there.
+   - `RedirectsToAnyPublicSite` follows up to five hops to any http or
+     https site outside the local network, never with a sign-in, for a
+     grant to any address. A remote site picks each hop, and a public
+     name can resolve to a router's admin page or a cloud's metadata
+     address. So the driver resolves each hop's name itself, connects only
+     to an address `isLocalNetworkAddress` passes, and runs TLS against
+     the name, not the address. When none passes, it answers
+     `localNetworkAddress` before any byte is sent. The request itself is
+     not checked, only its hops.
    - `FollowsNoRedirect` follows none.
 
    Every hop followed is in `WebResponse.redirects` as its site alone. A
@@ -187,7 +196,7 @@ unanswered, and no web request is made. The caller is a `UserId`, which
 can't be `nobody` or the overflow uid 65534, so the service won't start
 configured for one. A caller writes one request per connection and closes
 its side. The service answers one line and closes. Both are the vocabularies' own JSON
-(`encodeGrantedRequest`, `encodeOutcome` with `encodeWebResponse`), shared
+(`encodeGrantedRequest`, `Outcome.toJson` with `encodeWebResponse`), shared
 with the airlock, so neither side keeps a codec of its own. A request
 with no `redirects` rule, or one whose rule doesn't cover it, is
 `nothingRan`:

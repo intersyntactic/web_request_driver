@@ -2,7 +2,18 @@
 
 ## 0.17.0
 
-On is_web_request_vocabulary 0.2.0.
+On is_web_request_vocabulary 0.3.0 and is_outcome_vocabulary 0.2.0, whose
+JSON is 0.1.0's.
+
+- `RedirectsToAnyPublicSite` follows up to five hops to any http(s) site,
+  never with a sign-in, and never into the local network. A hop goes out
+  as `OutgoingGetOutsideLocalNetwork`: `httpCall` resolves its name,
+  connects only to an address `isLocalNetworkAddress` passes, and runs
+  TLS itself against the name, since `dart:io` would use a connection
+  factory's socket unencrypted. When no address passes, nothing is sent
+  and the answer is `RedirectNotFollowedResponse` with
+  `localNetworkAddress`. An `HttpCall` a deployment passes in must handle
+  the new case, and throw `LocalNetworkAddressRefused` to refuse one.
 
 - A request carries no headers. Its body is a `RequestBody` whose typed
   `ContentType` is the only header of the caller's that is sent, so the

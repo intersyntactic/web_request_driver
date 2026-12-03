@@ -400,31 +400,34 @@ void main() {
     late Set<String> drops;
     late List<String> log;
 
-    Future<CarriesOutWebRequests> reading({int maxBodyBytes = 1 << 20}) =>
-        startDriver(
-          {bot: reader},
-          now: () => clock,
-          log: log.add,
-          maxBodyBytes: maxBodyBytes,
-          http: (method, url, headers, body, maxBytes) async {
-            calls.add((method: method, url: url, headers: headers));
-            if (url.host == 'auth.example') {
-              return answer(200, '{"access_token":"t0ken","expires_in":3600}');
-            }
-            final key = '${method.name.toUpperCase()} $url';
-            if (drops.contains(key)) {
-              throw HttpException(
-                'Connection closed before full header was received',
-                uri: url,
-              );
-            }
-            final r = site[key] ?? answer(404, 'no such page');
-            final read = r.body;
-            return read != null && read.length > maxBytes
-                ? (status: r.status, body: null, location: r.location)
-                : r;
-          },
-        );
+    Future<CarriesOutWebRequests> reading({
+      int maxBodyBytes = 1 << 20,
+      Set<String> localHosts = const {},
+    }) => startDriver(
+      {bot: reader},
+      localHosts: localHosts,
+      now: () => clock,
+      log: log.add,
+      maxBodyBytes: maxBodyBytes,
+      http: (method, url, headers, body, maxBytes) async {
+        calls.add((method: method, url: url, headers: headers));
+        if (url.host == 'auth.example') {
+          return answer(200, '{"access_token":"t0ken","expires_in":3600}');
+        }
+        final key = '${method.name.toUpperCase()} $url';
+        if (drops.contains(key)) {
+          throw HttpException(
+            'Connection closed before full header was received',
+            uri: url,
+          );
+        }
+        final r = site[key] ?? answer(404, 'no such page');
+        final read = r.body;
+        return read != null && read.length > maxBytes
+            ? (status: r.status, body: null, location: r.location)
+            : r;
+      },
+    );
 
     /// Follows hops anywhere on api.example, with the sign-in.
     final staysOnApi = RedirectsStayUnder(AddressPrefix.of(api, wholeSite));
@@ -765,6 +768,76 @@ void main() {
       final out = await d.carryOutWebRequest(get('/in/a'));
       expect(whyNot(out), WhyNotFollowed.outsideSignInPins);
       expect(calls.where((c) => c.url.path == '/out/x'), isEmpty);
+    });
+
+    group('a redirect to any public site', () {
+      const anyPublic = RedirectsToAnyPublicSite();
+      final router = Origin.parse('http://router.example')!;
+      final cdn = Origin.parse('https://cdn.example')!;
+
+      // The rule refuses a request with a sign-in, so none here has one.
+      GrantedRequest unsigned(String path) => granted(
+        ProposedRequest.get(
+          api,
+          path: WebPath.parse(path)!,
+          keep: BodyToKeep.text,
+        ),
+        anyPublic,
+      );
+
+      test('follows a hop to a public site', () async {
+        site['GET https://api.example/a'] = redirect('https://cdn.example/f');
+        site['GET https://cdn.example/f'] = answer(200, 'f');
+        final r = await ran(
+          (await reading()).carryOutWebRequest(unsigned('/a')),
+        );
+        expect((r.body as TextBody).text, 'f');
+        expect(r.redirects, [cdn]);
+      });
+
+      test('answers localNetworkAddress for a hop whose name resolves only '
+          'to the local network, reaching nothing there', () async {
+        site['GET https://api.example/a'] = redirect(
+          'http://router.example/admin',
+        );
+        final out = await (await reading(localHosts: {'router.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(whyNot(out), WhyNotFollowed.localNetworkAddress);
+        expect(notFollowed(out).notFollowed.to, router);
+        expect(notFollowed(out).status.code, 302);
+        expect(notFollowed(out).redirects, isEmpty);
+        expect(calls.where((c) => c.url.host == 'router.example'), isEmpty);
+        expect(log.last, contains('local network'));
+      });
+
+      test('keeps the hops before a refused one', () async {
+        site['GET https://api.example/a'] = redirect('https://cdn.example/f');
+        site['GET https://cdn.example/f'] = redirect('http://router.example/');
+        final out = await (await reading(localHosts: {'router.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(whyNot(out), WhyNotFollowed.localNetworkAddress);
+        expect(notFollowed(out).redirects, [cdn]);
+      });
+
+      // Under another rule the grant names the site itself, so where its
+      // name resolves is the airlock's call, already made.
+      test('checks no hop under a rule naming its site', () async {
+        site['GET https://api.example/a'] = redirect(
+          'https://download.example/f',
+        );
+        site['GET https://download.example/f'] = answer(200, 'f');
+        final r = await ran(
+          (await reading(localHosts: {'download.example'})).carryOutWebRequest(
+            get(
+              '/a',
+              redirects: RedirectsTo.of(
+                Origin.parse('https://download.example')!,
+              )!,
+            ),
+          ),
+        );
+        expect((r.body as TextBody).text, 'f');
+      });
     });
 
     group('a redirect on the request\'s own site stays under its grant', () {
