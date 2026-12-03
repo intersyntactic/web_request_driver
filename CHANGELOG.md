@@ -29,6 +29,9 @@
   sends a GET with no body and refuses one with an error that repeats the
   body, which reached the log and a kept reason, and was reported as
   `StoppedPartway` though nothing left.
+- Requires is_web_address_vocabulary ^0.1.3, whose decoders no longer
+  copy the text they refuse into an error, where a signed URL's token
+  could reach a log.
 
 ## 0.15.2
 
