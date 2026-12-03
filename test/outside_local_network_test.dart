@@ -152,5 +152,22 @@ void main() {
         );
       },
     );
+
+    // A connection factory's socket is used as it is, so one that skipped
+    // TLS would get a plain HTTP site's 200 here.
+    test('never speaks plain HTTP to an https address', () async {
+      await expectLater(
+        httpCall(
+          OutgoingGetOutsideLocalNetwork(
+            Uri.parse('https://good.test:${site.port}/'),
+          ),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isLocal: (_) => false,
+          trusted: trusted,
+        ),
+        throwsA(isA<TlsException>()),
+      );
+    });
   });
 }
