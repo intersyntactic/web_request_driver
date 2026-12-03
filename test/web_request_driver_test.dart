@@ -547,8 +547,7 @@ void main() {
       expect(r.redirects, isEmpty);
     });
 
-    // dart:io fixes a GET's length at 0 and puts the body it refuses into
-    // its error message, so the body would reach the logbook.
+    // Sent without it, the GET would be a different request.
     test('refuses a GET with a body before fetching a token', () async {
       final out = await (await reading()).carryOutWebRequest(
         GrantedRequest.under(
@@ -563,7 +562,23 @@ void main() {
       );
       expect((out as NothingRan).why, 'a GET carries no body');
       expect(calls, isEmpty);
-      expect(log.join('\n'), isNot(contains('SECRET-BODY')));
+    });
+
+    test('a request that drops never logs its query', () async {
+      drops.add('GET https://api.example/a?token=SECRET');
+      final out = await (await reading()).carryOutWebRequest(
+        get('/a?token=SECRET'),
+      );
+      expect(out, isA<StoppedPartway<WebResponse>>());
+      expect(log.single, contains('https://api.example/a'));
+      expect(log.single, isNot(contains('SECRET')));
+    });
+
+    test('a non-2xx answer never logs the query', () async {
+      site['GET https://api.example/a?token=SECRET'] = answer(500, 'oops');
+      await (await reading()).carryOutWebRequest(get('/a?token=SECRET'));
+      expect(log.single, contains('https://api.example/a'));
+      expect(log.single, isNot(contains('SECRET')));
     });
 
     test('keeps a body as its exact bytes', () async {
@@ -947,6 +962,28 @@ void main() {
         );
       });
     }
+
+    // Origin.parse trims, so the file's own text for a site can differ from
+    // the site; only the parsed site is named.
+    test('names a pinned site as parsed, not as the file wrote it', () {
+      expect(
+        () => Credential.parse(
+          jsonEncode({
+            ...file,
+            'pathPrefixes': {
+              ' https://api.example\n': ['not a prefix'],
+            },
+          }),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'pathPrefixes lists a non-prefix for https://api.example',
+          ),
+        ),
+      );
+    });
 
     final bearerFile = {
       'kind': 'bearer-token',

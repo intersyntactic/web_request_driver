@@ -240,8 +240,8 @@ final class WebRequestDriver {
     final request = granted.proposed;
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
-    // dart:io sends a GET with no body and refuses one with an error that
-    // repeats it, so a body would never leave but would reach the log.
+    // A GET is sent with no body, so one that names a body is refused
+    // rather than sent without it, which would be a different request.
     if (request.method == Method.get && (request.body?.isNotEmpty ?? false)) {
       return const NothingRan('a GET carries no body');
     }
@@ -329,7 +329,10 @@ final class WebRequestDriver {
           maxBodyBytes,
         );
       } on IOException catch (e) {
-        _log('${method.http} ${redirects.lastOrNull ?? url}: ${_failure(e)}');
+        _log(
+          '${method.http} ${redirects.lastOrNull ?? _withoutQuery(url)}: '
+          '${_failure(e)}',
+        );
         return StoppedPartway(
           why: '${_origin(at)}: ${_failure(e)}',
           done: answered,
@@ -399,7 +402,8 @@ final class WebRequestDriver {
         : utf8.decode(bytes, allowMalformed: true);
     if (!ok) {
       _log(
-        '${method.http} $url ${signIn == null ? '' : 'as $signIn '}'
+        '${method.http} ${_withoutQuery(url)} '
+        '${signIn == null ? '' : 'as $signIn '}'
         '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
         '${r.status}: ${text == null ? 'body over $maxBodyBytes bytes' : _clip(text)}',
       );
@@ -597,6 +601,10 @@ final class WebRequestDriver {
   /// another site. [WebPath] already cannot, so this is the backstop for the
   /// one place a secret would follow the request somewhere it was not
   /// decided to go.
+  /// [url] as a log line may show it: a query can hold a token.
+  static Uri _withoutQuery(Uri url) =>
+      Uri(scheme: url.scheme, host: url.host, port: url.port, path: url.path);
+
   static Uri? _url(ProposedRequest request) {
     final url = Uri.tryParse('${request.origin}${request.path.value}');
     if (url == null || Origin.parse(url.origin) != request.origin) return null;
@@ -653,7 +661,9 @@ Future<HttpResult> httpCall(
     final req = await client.openUrl(method.http, url)
       ..followRedirects = false;
     headers.forEach(req.headers.set);
-    req.add(utf8.encode(body));
+    // dart:io fixes a GET's length at 0 and refuses a body with an error
+    // that repeats it, so a GET's body is never written.
+    if (method != Method.get) req.add(utf8.encode(body));
     final res = await req.close().timeout(quiet);
     final location = res.headers.value(HttpHeaders.locationHeader);
     final read = BytesBuilder(copy: false);

@@ -25,10 +25,14 @@
   checks holds. Their sites and pins are unmodifiable copies. The driver
   no longer re-checks a sign-in's `authorization` value, since no
   credential can hold one that can't be sent.
-- A GET with a body is `NothingRan` before a token is fetched. dart:io
-  sends a GET with no body and refuses one with an error that repeats the
-  body, which reached the log and a kept reason, and was reported as
-  `StoppedPartway` though nothing left.
+- A GET with a body is `NothingRan` before a token is fetched, and
+  `httpCall` never writes a GET's body. dart:io refuses one with an error
+  that repeats the body, which reached the log and a kept reason, and was
+  reported as `StoppedPartway` though nothing left.
+- The driver's log never shows a request's query, which can hold a token:
+  a request that drops or answers non-2xx is logged by site and path.
+- A credential error about a pinned site names the site as parsed, not the
+  file's own text for it.
 - Requires is_web_address_vocabulary ^0.1.3, whose decoders no longer
   copy the text they refuse into an error, where a signed URL's token
   could reach a log.

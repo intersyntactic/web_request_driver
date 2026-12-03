@@ -74,6 +74,13 @@ void main() {
     expect(utf8.decode(r.body!), 'answered');
   });
 
+  // dart:io refuses a GET's body with an error that repeats it, so the
+  // body would reach whatever logs the error.
+  test('never writes a GET body', () async {
+    final r = await httpCall(Method.get, url(''), {}, 'SECRET', 1 << 20);
+    expect(r.status, 200);
+  });
+
   // As if `http_proxy` named a proxy: dart:io's default would send the
   // request, bearer and all, through it.
   test('never goes through a proxy the environment names', () async {

@@ -138,27 +138,35 @@ sealed class Credential {
   ) => switch (raw) {
     null => const {},
     final Map<String, Object?> bySite => {
-      for (final MapEntry(:key, :value) in bySite.entries)
-        switch (Origin.parse(key)) {
-          final site? when origins.contains(site) => site,
-          final site? => throw FormatException(
-            'pathPrefixes names $site, not one of origins',
-          ),
-          null => throw const FormatException(
-            'pathPrefixes names a non-origin',
-          ),
-        }: switch (value) {
-          final List<Object?> list when list.isNotEmpty => {
-            for (final p in list)
-              (p is String ? PathPrefix.parse(p) : null) ??
-                  (throw FormatException(
-                    'pathPrefixes lists a non-prefix for $key',
-                  )),
-          },
-          _ => throw FormatException('pathPrefixes lists none for $key'),
-        },
+      for (final (site, value) in bySite.entries.map(
+        (e) => (_pinnedSite(e.key, origins), e.value),
+      ))
+        site: _pinsOn(site, value),
     },
     _ => throw const FormatException('pathPrefixes is not an object'),
+  };
+
+  /// [raw] as one of [origins]. An error names only a site that parsed, so
+  /// no other text from the file is repeated.
+  static Origin _pinnedSite(String raw, Set<Origin> origins) =>
+      switch (Origin.parse(raw)) {
+        final site? when origins.contains(site) => site,
+        final site? => throw FormatException(
+          'pathPrefixes names $site, not one of origins',
+        ),
+        null => throw const FormatException('pathPrefixes names a non-origin'),
+      };
+
+  /// The prefixes [raw] lists for [site], at least one.
+  static Set<PathPrefix> _pinsOn(Origin site, Object? raw) => switch (raw) {
+    final List<Object?> list when list.isNotEmpty => {
+      for (final p in list)
+        (p is String ? PathPrefix.parse(p) : null) ??
+            (throw FormatException(
+              'pathPrefixes lists a non-prefix for $site',
+            )),
+    },
+    _ => throw FormatException('pathPrefixes lists none for $site'),
   };
 
   /// The secret travels to it, so never in the clear.
