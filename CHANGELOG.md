@@ -2,8 +2,11 @@
 
 ## 0.17.0
 
-On is_web_request_vocabulary 0.3.0 and is_outcome_vocabulary 0.2.0, whose
-JSON is 0.1.0's.
+On is_web_request_vocabulary 0.4.0, is_web_address_vocabulary 0.2.0 and
+is_outcome_vocabulary 0.2.0. Origins compare as sites: a grant to
+`https://127.0.0.1` covers a hop to `https://2130706433`, and a hop whose
+site no longer parses (a trailing-dot domain, an IPv6 zone, a non-decimal
+port) is answered `notAWebAddress`.
 
 - `RedirectsToAnyPublicSite` follows up to five hops to any http(s) site,
   never with a sign-in, and never into the local network. A hop goes out
