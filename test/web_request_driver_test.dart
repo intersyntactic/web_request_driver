@@ -838,6 +838,23 @@ void main() {
         );
         expect((r.body as TextBody).text, 'f');
       });
+
+      // The grant judges a hop by its site, so the driver must dial that
+      // site and not the spelling the redirect used.
+      test('dials the granted site for a hop spelled another way', () async {
+        site['GET https://api.example/a'] = redirect('https://2130706433/f');
+        site['GET https://127.0.0.1/f'] = answer(200, 'f');
+        final r = await ran(
+          (await reading()).carryOutWebRequest(
+            get(
+              '/a',
+              redirects: RedirectsTo.of(Origin.parse('https://127.0.0.1')!)!,
+            ),
+          ),
+        );
+        expect((r.body as TextBody).text, 'f');
+        expect(calls.last.url.host, '127.0.0.1');
+      });
     });
 
     group('a redirect on the request\'s own site stays under its grant', () {
