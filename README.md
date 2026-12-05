@@ -45,7 +45,11 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    `isLocalNetworkAddress` is false, and runs TLS against the name, not the
    address. When there is none, nothing is sent: the request answers
    `NothingRan`, a token fetch makes it `NothingRan` too, and a redirect is
-   answered `localNetworkAddress`.
+   answered `localNetworkAddress`. A name with several addresses tries
+   each 250 ms after the one before, and the first to connect wins. When
+   none can be reached (the name doesn't resolve, no address answers, or
+   TLS fails), nothing of the request was sent either, so it answers
+   `NothingRan`, which the airlock may try again.
 4. **The driver signs the request.** It does this the way the sign-in's kind
    says, and keeps any token until five minutes before it expires. Concurrent
    web requests share a single fetch.

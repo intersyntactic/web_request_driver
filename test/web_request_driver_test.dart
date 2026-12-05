@@ -399,13 +399,17 @@ void main() {
     late Map<String, HttpResult> site;
     late Set<String> drops;
     late List<String> log;
+    late List<Uri> refused;
 
     Future<CarriesOutWebRequests> reading({
       int maxBodyBytes = 1 << 20,
       Set<String> localHosts = const {},
+      Set<String> unreachableHosts = const {},
     }) => startDriver(
       {bot: reader},
       localHosts: localHosts,
+      unreachableHosts: unreachableHosts,
+      refused: refused.add,
       now: () => clock,
       log: log.add,
       maxBodyBytes: maxBodyBytes,
@@ -463,6 +467,7 @@ void main() {
       site = {};
       drops = {};
       log = [];
+      refused = [];
     });
 
     test('keeps a 2xx body as text when asked', () async {
@@ -806,7 +811,7 @@ void main() {
         expect(notFollowed(out).notFollowed.to, router);
         expect(notFollowed(out).status.code, 302);
         expect(notFollowed(out).redirects, isEmpty);
-        expect(calls.where((c) => c.url.host == 'router.example'), isEmpty);
+        expect(refused, [Uri.parse('http://router.example/admin')]);
         expect(log.last, contains('local network'));
       });
 
@@ -820,7 +825,29 @@ void main() {
           (out as NothingRan).why,
           'api.example resolves only to the local network',
         );
+        expect(refused, [Uri.parse('https://api.example/a')]);
         expect(calls, isEmpty);
+      });
+
+      test('answers NothingRan for a request that could not connect', () async {
+        final out = await (await reading(unreachableHosts: {'api.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(
+          (out as NothingRan).why,
+          'api.example: not connected: no address answered',
+        );
+      });
+
+      // The request before the hop was sent and answered, so this one is
+      // partway.
+      test('stops partway when a hop could not connect', () async {
+        site['GET https://api.example/a'] = redirect('https://cdn.example/f');
+        final out = await (await reading(unreachableHosts: {'cdn.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(
+          (out as StoppedPartway).why,
+          'cdn.example: not connected: no address answered',
+        );
       });
 
       test('answers NothingRan, with no request sent, when the sign-in\'s '
@@ -831,7 +858,8 @@ void main() {
           (out as NothingRan).why,
           'some-bot: token: auth.example resolves only to the local network',
         );
-        expect(calls.where((c) => c.url.host == 'api.example'), isEmpty);
+        expect(refused, [Uri.parse('https://auth.example/token')]);
+        expect(calls, isEmpty);
       });
 
       test('keeps the hops before a refused one', () async {
@@ -859,7 +887,7 @@ void main() {
               ),
             );
         expect(whyNot(out), WhyNotFollowed.localNetworkAddress);
-        expect(calls.where((c) => c.url.host == 'download.example'), isEmpty);
+        expect(refused, [Uri.parse('https://download.example/f')]);
       });
 
       // The grant judges a hop by its site, so the driver must dial that

@@ -19,8 +19,9 @@ typedef HttpResult = ({int status, Uint8List? body, Uri? location});
 /// Sends [request], reading at most [maxBytes] of the body and never
 /// following a redirect, and connecting only to an address for which
 /// [isLocalNetworkAddress] is false: with none, it throws
-/// [LocalNetworkAddressRefused] before any byte is sent. Injected, so the
-/// driver is testable without a network.
+/// [LocalNetworkAddressRefused] before any byte is sent. When it knows no
+/// byte was sent for another reason, it throws [NotConnected]. Injected, so
+/// the driver is testable without a network.
 typedef HttpCall = Future<HttpResult> Function(
   OutgoingRequest request,
   int maxBytes,
@@ -59,15 +60,31 @@ final class OutgoingChange extends OutgoingRequest {
   final RequestBody? body;
 }
 
-/// Every address [host] resolved to is on the local network, so the
-/// request was not sent.
-final class LocalNetworkAddressRefused implements Exception {
-  const LocalNetworkAddressRefused(this.host);
+/// Not one byte of the request was sent to [host], so trying it again can
+/// do nothing twice.
+sealed class NothingSent implements Exception {
+  const NothingSent(this.host);
 
   final String host;
+}
+
+/// Every address [host] resolved to is on the local network.
+final class LocalNetworkAddressRefused extends NothingSent {
+  const LocalNetworkAddressRefused(super.host);
 
   @override
   String toString() => '$host resolves only to the local network';
+}
+
+/// No connection to [host] was made: its name didn't resolve, no address
+/// answered, or TLS failed before the request, as [why] says.
+final class NotConnected extends NothingSent {
+  const NotConnected(super.host, this.why);
+
+  final String why;
+
+  @override
+  String toString() => '$host: not connected: $why';
 }
 
 /// The web request driver: a service on a Unix socket that only the
@@ -337,21 +354,28 @@ final class WebRequestDriver {
       final HttpResult r;
       try {
         r = await _http(send, maxBodyBytes);
-      } on LocalNetworkAddressRefused catch (e) {
-        // Nothing was sent. Before a redirect, it is the request itself that
-        // never left; after one, it is the redirect that was not followed.
+      } on NothingSent catch (e) {
+        // Before a redirect it is the request itself that never left, so
+        // it is safe to try again.
         if (redirectedBy == null) {
-          _log('${method.http} $at: refused, local network address');
+          _log('${method.http} $at: nothing sent: $e');
           return NothingRan('$e');
         }
-        _log('${method.http} $at: hop refused, local network address');
-        return Ran(
-          RedirectNotFollowedResponse(
-            redirectedBy,
-            RedirectNotFollowed(WhyNotFollowed.localNetworkAddress, to: at),
-            redirects: redirects.sublist(0, redirects.length - 1),
-          ),
-        );
+        switch (e) {
+          case LocalNetworkAddressRefused():
+            _log('${method.http} $at: hop refused, local network address');
+            return Ran(
+              RedirectNotFollowedResponse(
+                redirectedBy,
+                RedirectNotFollowed(WhyNotFollowed.localNetworkAddress, to: at),
+                redirects: redirects.sublist(0, redirects.length - 1),
+              ),
+            );
+          // The request before the hop was sent and answered.
+          case NotConnected():
+            _log('${method.http} $at: $e');
+            return StoppedPartway(why: '$e', done: null);
+        }
       } on IOException catch (e) {
         _log('${method.http} $at: ${_failure(e)}');
         return StoppedPartway(why: '$at: ${_failure(e)}', done: null);
@@ -601,7 +625,7 @@ final class WebRequestDriver {
         ),
         _maxTokenBytes,
       );
-    } on LocalNetworkAddressRefused catch (e) {
+    } on NothingSent catch (e) {
       throw _TokenRefused('token: $e');
     } on IOException catch (e) {
       throw _TokenRefused('token: ${_failure(e)}');
@@ -755,10 +779,17 @@ Future<HttpResult> httpCall(
   }
 }
 
-/// A connection to [url]'s host at an address [isLocal] is false for, tried in
-/// the order [lookUp] gave them. TLS runs here, not in `dart:io`, which
-/// uses a factory's socket as it is: [SecureSocket.secure] checks the
-/// certificate against the host's name, never the address connected to.
+/// How long a connection attempt runs alone before the next address is
+/// tried alongside it, as `dart:io` does for a name with several addresses.
+const _staggerAttempts = Duration(milliseconds: 250);
+
+/// A connection to [url]'s host at an address [isLocal] is false for. The
+/// addresses are tried in the order [lookUp] gave them, each starting
+/// [_staggerAttempts] after the one before, and the first to connect wins,
+/// so one that never answers can't use up the whole timeout. TLS runs here,
+/// not in `dart:io`, which uses a factory's socket as it is:
+/// [SecureSocket.secure] checks the certificate against the host's name,
+/// never the address connected to. Every failure here is a [NothingSent].
 Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
   Uri url, {
   required Future<List<InternetAddress>> Function(String host) lookUp,
@@ -767,26 +798,94 @@ Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
   required Duration quiet,
 }) async {
   final host = url.host;
+  final List<InternetAddress> resolved;
+  try {
+    resolved = await lookUp(host).timeout(quiet);
+  } on SocketException catch (e) {
+    throw NotConnected(host, 'lookup: ${e.message}');
+  } on TimeoutException {
+    throw NotConnected(host, 'lookup timed out');
+  }
+  if (resolved.isEmpty) throw NotConnected(host, 'lookup found no address');
   final outside = [
-    for (final address in await lookUp(host).timeout(quiet))
+    for (final address in resolved)
       if (!isLocal(address.rawAddress)) address,
   ];
   if (outside.isEmpty) throw LocalNetworkAddressRefused(host);
-  Future<Socket> connect() async {
-    SocketException? last;
-    for (final address in outside) {
+
+  // `dart:io` cancels this task when its connectionTimeout passes, which
+  // must stop every attempt and close any socket that connects after.
+  var cancelled = false;
+  final attempts = <ConnectionTask<Socket>>[];
+  final won = Completer<Socket>();
+  ConnectionTask<Socket>? winner;
+  var unfinished = outside.length;
+  String? lastFailure;
+
+  Future<void> attempt(InternetAddress address) async {
+    try {
+      if (cancelled || won.isCompleted) return;
+      final ConnectionTask<Socket> task;
+      try {
+        task = await Socket.startConnect(address, url.port);
+      } on SocketException catch (e) {
+        lastFailure = e.message;
+        return;
+      }
+      attempts.add(task);
+      if (cancelled) task.cancel();
       final Socket socket;
       try {
-        socket = await Socket.connect(address, url.port, timeout: quiet);
+        socket = await task.socket.timeout(
+          quiet,
+          onTimeout: () {
+            task.cancel();
+            throw const SocketException('connection timed out');
+          },
+        );
       } on SocketException catch (e) {
-        last = e;
-        continue;
+        lastFailure = e.message;
+        return;
       }
-      if (!url.isScheme('https')) return socket;
-      return SecureSocket.secure(socket, host: host, context: trusted);
+      if (cancelled || won.isCompleted) {
+        socket.destroy();
+      } else {
+        winner = task;
+        won.complete(socket);
+      }
+    } finally {
+      unfinished--;
+      if (unfinished == 0 && !won.isCompleted) {
+        won.completeError(
+          NotConnected(host, cancelled ? 'cancelled' : '$lastFailure'),
+        );
+      }
     }
-    throw last ?? SocketException('no address for $host');
   }
 
-  return ConnectionTask.fromSocket(connect(), () {});
+  for (final (i, address) in outside.indexed) {
+    unawaited(
+      Future<void>.delayed(_staggerAttempts * i, () => attempt(address)),
+    );
+  }
+
+  Future<Socket> secured() async {
+    final socket = await won.future;
+    for (final task in attempts) {
+      if (!identical(task, winner)) task.cancel();
+    }
+    if (!url.isScheme('https')) return socket;
+    try {
+      return await SecureSocket.secure(socket, host: host, context: trusted);
+    } on TlsException catch (e) {
+      throw NotConnected(host, 'TLS: ${e.message}');
+    }
+  }
+
+  return ConnectionTask.fromSocket(secured(), () {
+    cancelled = true;
+    for (final task in attempts) {
+      task.cancel();
+    }
+  });
 }

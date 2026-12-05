@@ -42,6 +42,58 @@ void main() {
 
   Uri hop(String host) => Uri.parse('http://$host:${site.port}/admin');
 
+  Future<HttpResult> fetchOutside(
+    Uri url,
+    Future<List<InternetAddress>> Function(String) lookUp,
+  ) => httpCall(
+    OutgoingGet(url),
+    1 << 20,
+    lookUp: lookUp,
+    isLocal: (_) => false,
+  );
+
+  test('says nothing was sent when the name does not resolve', () async {
+    await expectLater(
+      fetchOutside(
+        hop('nowhere.test'),
+        (_) async => throw const SocketException('Failed host lookup'),
+      ),
+      throwsA(notConnectedBy('lookup')),
+    );
+  });
+
+  test('says nothing was sent when the lookup finds no address', () async {
+    await expectLater(
+      fetchOutside(hop('empty.test'), (_) async => []),
+      throwsA(notConnectedBy('lookup found no address')),
+    );
+  });
+
+  test('says nothing was sent when no address accepts', () async {
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = closed.port;
+    await closed.close();
+    await expectLater(
+      fetchOutside(
+        Uri.parse('http://closed.test:$port/'),
+        resolvingTo(['127.0.0.1']),
+      ),
+      throwsA(isA<NotConnected>()),
+    );
+  });
+
+  // 192.0.2.1 is reserved for documentation, so a connection to it gets no
+  // answer; one tried alone would use up the whole ten seconds.
+  test('reaches a later address while an earlier one never answers', () async {
+    final clock = Stopwatch()..start();
+    final r = await fetchOutside(
+      hop('two.test'),
+      resolvingTo(['192.0.2.1', '127.0.0.1']),
+    );
+    expect(r.status, 200);
+    expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
+  });
+
   // Loopback is where [listening] really accepts, so a refusal is the only
   // reason no connection arrives there.
   for (final address in [
@@ -163,10 +215,7 @@ void main() {
     test(
       'refuses a certificate for another name at the same address',
       () async {
-        await expectLater(
-          fetch('evil.test'),
-          throwsA(isA<HandshakeException>()),
-        );
+        await expectLater(fetch('evil.test'), throwsA(notConnectedBy('TLS')));
       },
     );
 
@@ -181,8 +230,12 @@ void main() {
           isLocal: (_) => false,
           trusted: trusted,
         ),
-        throwsA(isA<TlsException>()),
+        throwsA(notConnectedBy('TLS')),
       );
     });
   });
 }
+
+/// A [NotConnected] whose reason starts with [why].
+Matcher notConnectedBy(String why) =>
+    isA<NotConnected>().having((e) => e.why, 'why', startsWith(why));
