@@ -20,9 +20,9 @@ port) is answered `notAWebAddress`.
   reached a service on its own network through the driver no longer can.
 - A request that could not connect answers `NothingRan`, not
   `StoppedPartway`: its name didn't resolve, no address answered, or TLS
-  failed or stalled past ten seconds, so not one byte of it was sent. `httpCall` throws `NotConnected`
-  for these, and with `LocalNetworkAddressRefused` it is a case of the
-  sealed `NothingSent`. A redirect that can't connect still stops partway,
+  failed or stalled past ten seconds, so not one byte of it was sent.
+  `httpCall` throws `NotConnected` for these, and with
+  `LocalNetworkAddressRefused` it is a case of the sealed `NothingSent`. A redirect that can't connect still stops partway,
   since the request before it was sent.
 - A name with several addresses tries each 250 ms after the one before,
   and the first to connect wins, so an address that never answers can't
