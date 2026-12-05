@@ -80,8 +80,8 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
      grant to any address. A remote site picks each hop, and a public
      name can resolve to a router's admin page or a cloud's metadata
      address. So the driver resolves each hop's name itself, connects only
-     to an address `isLocalNetworkAddress` passes, and runs TLS against
-     the name, not the address. When none passes, it answers
+     to an address for which `isLocalNetworkAddress` is false, and runs
+     TLS against the name, not the address. When there is none, it answers
      `localNetworkAddress` before any byte is sent. The request itself is
      not checked, only its hops.
    - `FollowsNoRedirect` follows none.

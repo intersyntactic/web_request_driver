@@ -11,10 +11,10 @@ port) is answered `notAWebAddress`.
 - `RedirectsToAnyPublicSite` follows up to five hops to any http(s) site,
   never with a sign-in, and never into the local network. A hop goes out
   as `OutgoingGetOutsideLocalNetwork`: `httpCall` resolves its name,
-  connects only to an address `isLocalNetworkAddress` passes, and runs
-  TLS itself against the name, since `dart:io` would use a connection
-  factory's socket unencrypted. When no address passes, nothing is sent
-  and the answer is `RedirectNotFollowedResponse` with
+  connects only to an address for which `isLocalNetworkAddress` is false,
+  and runs TLS itself against the name, since `dart:io` would use a
+  connection factory's socket unencrypted. When there is no such address,
+  nothing is sent and the answer is `RedirectNotFollowedResponse` with
   `localNetworkAddress`. An `HttpCall` a deployment passes in must handle
   the new case, and throw `LocalNetworkAddressRefused` to refuse one.
 

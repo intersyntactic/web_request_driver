@@ -58,7 +58,7 @@ final class OutgoingChange extends OutgoingRequest {
 }
 
 /// A GET of a hop under [RedirectsToAnyPublicSite]: never with a sign-in,
-/// and connected only to an address [isLocalNetworkAddress] passes. An
+/// and connected only to an address [isLocalNetworkAddress] is false for. An
 /// [HttpCall] that finds none throws [LocalNetworkAddressRefused] before
 /// any byte is sent.
 final class OutgoingGetOutsideLocalNetwork extends OutgoingRequest {
@@ -343,10 +343,13 @@ final class WebRequestDriver {
       final HttpResult r;
       try {
         r = await _http(send, maxBodyBytes);
-      } on LocalNetworkAddressRefused {
-        // Only a followed hop is sent outside the local network, and none
-        // of it was sent, so it is the redirect that was not followed.
-        if (redirectedBy == null) rethrow;
+      } on LocalNetworkAddressRefused catch (e) {
+        // Nothing was sent. Before a redirect, only a deployment's own
+        // HttpCall can refuse, and the request never left.
+        if (redirectedBy == null) {
+          _log('${method.http} $at: refused, local network address');
+          return NothingRan('$e');
+        }
         _log('${method.http} $at: hop refused, local network address');
         return Ran(
           RedirectNotFollowedResponse(
@@ -702,7 +705,7 @@ extension on Method {
 /// logbook would not show it.
 ///
 /// An [OutgoingGetOutsideLocalNetwork] resolves its host with [lookUp] and
-/// connects only to an address [isLocal] refuses, verifying https against
+/// connects only to an address [isLocal] is false for, verifying https against
 /// the host's name, trusting what [trusted] does (the system's roots by
 /// default).
 Future<HttpResult> httpCall(
@@ -767,7 +770,7 @@ Future<HttpResult> httpCall(
   }
 }
 
-/// A connection to [url]'s host at an address [isLocal] refuses, tried in
+/// A connection to [url]'s host at an address [isLocal] is false for, tried in
 /// the order [lookUp] gave them. TLS runs here, not in `dart:io`, which
 /// uses a factory's socket as it is: [SecureSocket.secure] checks the
 /// certificate against the host's name, never the address connected to.

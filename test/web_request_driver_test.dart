@@ -810,6 +810,22 @@ void main() {
         expect(log.last, contains('local network'));
       });
 
+      // A deployment's own HttpCall may refuse the request itself, which
+      // then never left: safe to retry, so not a stop partway.
+      test('answers NothingRan when the request itself is refused', () async {
+        final driver = await startDriver(
+          {},
+          log: log.add,
+          http: (_, url, _, _, _) async =>
+              throw LocalNetworkAddressRefused(url.host),
+        );
+        final out = await driver.carryOutWebRequest(unsigned('/a'));
+        expect(
+          (out as NothingRan).why,
+          'api.example resolves only to the local network',
+        );
+      });
+
       test('keeps the hops before a refused one', () async {
         site['GET https://api.example/a'] = redirect('https://cdn.example/f');
         site['GET https://cdn.example/f'] = redirect('http://router.example/');
