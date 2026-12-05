@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -240,6 +242,15 @@ void main() {
       expect(utf8.decode(r.body!), 'over tls');
     });
 
+    test('closes the connection after a request', () async {
+      await fetch('good.test');
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (secure.connectionsInfo().total > 0) {
+        if (DateTime.now().isAfter(deadline)) fail('connection still open');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+
     test(
       'refuses a certificate for another name at the same address',
       () async {
@@ -285,6 +296,74 @@ void main() {
         ),
         throwsA(notConnectedBy('timed out')),
       );
+    });
+
+    // `dart:io` gives no way to close a socket mid-handshake once
+    // SecureSocket.secure has it, so a site that never answers would keep
+    // one of the driver's descriptors for as long as it likes.
+    test('closes the connection when TLS never finishes', () async {
+      final tarpit = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final held = <Socket>[];
+      final driverClosed = Completer<void>();
+      tarpit.listen((socket) {
+        held.add(socket);
+        socket.listen(
+          (_) {},
+          onDone: driverClosed.complete,
+          onError: (_) => driverClosed.complete(),
+        );
+      });
+      addTearDown(() async {
+        for (final socket in held) {
+          socket.destroy();
+        }
+        await tarpit.close();
+      });
+      await expectLater(
+        httpCall(
+          OutgoingGet(Uri.parse('https://good.test:${tarpit.port}/')),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isNotPublic: (_) => false,
+          trusted: trusted,
+          quiet: const Duration(seconds: 1),
+        ),
+        throwsA(notConnectedBy('timed out')),
+      );
+      await driverClosed.future.timeout(const Duration(seconds: 2));
+    });
+
+    test('carries a body larger than one socket write each way', () async {
+      final large = String.fromCharCodes(
+        List.generate(4 << 20, (i) => 32 + i * 7 % 95),
+      );
+      final echo = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain(certificates.leafCertificate)
+          ..usePrivateKey(certificates.leafKey),
+      );
+      addTearDown(() => echo.close(force: true));
+      echo.listen((r) async {
+        final got = BytesBuilder(copy: false);
+        await r.forEach(got.add);
+        r.response.add(got.takeBytes());
+        await r.response.close();
+      });
+      final r = await httpCall(
+        OutgoingChange(
+          ChangingMethod.post,
+          Uri.parse('https://good.test:${echo.port}/'),
+          body: RequestBody(large, ContentType.json),
+        ),
+        16 << 20,
+        lookUp: resolvingTo(['127.0.0.1']),
+        isNotPublic: (_) => false,
+        trusted: trusted,
+      );
+      expect(r.status, 200);
+      expect(r.body, utf8.encode(large));
     });
   });
 }
