@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 import 'test_certificates.dart';
 
-/// [httpCall] staying outside the local network, against real sockets: a
+/// [httpCall] connecting only to public addresses, against real sockets: a
 /// site on loopback that counts every connection, and names resolved by a
 /// fake lookup.
 void main() {
@@ -49,7 +49,7 @@ void main() {
     OutgoingGet(url),
     1 << 20,
     lookUp: lookUp,
-    isLocal: (_) => false,
+    isNotPublic: (_) => false,
   );
 
   test('says nothing was sent when the name does not resolve', () async {
@@ -117,7 +117,7 @@ void main() {
             lookUp: resolvingTo([address, '127.0.0.1']),
           ),
           throwsA(
-            isA<LocalNetworkAddressRefused>().having(
+            isA<NotPublicAddressRefused>().having(
               (e) => e.host,
               'host',
               'public.test',
@@ -129,7 +129,7 @@ void main() {
     );
   }
 
-  // The address judged local is where [listening] counts connections, so a
+  // The address judged not public is where [listening] counts connections, so a
   // connection there, even one that fails over to ::1, is seen.
   test('connects only to an address that passed', () async {
     final public = await HttpServer.bind(
@@ -148,7 +148,7 @@ void main() {
       1 << 20,
       lookUp: resolvingTo(['127.0.0.1', '::1']),
       // ::1 stands in for a public address; IPv4 loopback stays local.
-      isLocal: (raw) => raw.length == 4,
+      isNotPublic: (raw) => raw.length == 4,
     );
     expect(r.status, 200);
     expect(utf8.decode(r.body!), 'answered');
@@ -162,21 +162,21 @@ void main() {
         OutgoingGet(hop('silent.test')),
         1 << 20,
         lookUp: resolvingTo(['192.0.2.1']),
-        isLocal: (_) => false,
+        isNotPublic: (_) => false,
         quiet: const Duration(seconds: 1),
       ),
       throwsA(isA<NotConnected>()),
     );
   });
 
-  // With nothing injected: the real lookup and the real local-network test.
+  // With nothing injected: the real lookup and the real public-address test.
   test('refuses loopback by default, sending nothing', () async {
     await expectLater(
       httpCall(
         OutgoingGet(Uri.parse('http://127.0.0.1:${listening.port}/')),
         1 << 20,
       ),
-      throwsA(isA<LocalNetworkAddressRefused>()),
+      throwsA(isA<NotPublicAddressRefused>()),
     );
     expect(accepted, 0);
   });
@@ -191,7 +191,7 @@ void main() {
         1 << 20,
         lookUp: resolvingTo(['192.168.1.1', '127.0.0.1']),
       ),
-      throwsA(isA<LocalNetworkAddressRefused>()),
+      throwsA(isA<NotPublicAddressRefused>()),
     );
     expect(accepted, 0);
   });
@@ -230,7 +230,7 @@ void main() {
       OutgoingGet(Uri.parse('https://$host:${secure.port}/')),
       1 << 20,
       lookUp: resolvingTo(['127.0.0.1']),
-      isLocal: (_) => false,
+      isNotPublic: (_) => false,
       trusted: trusted,
     );
 
@@ -255,7 +255,7 @@ void main() {
           OutgoingGet(Uri.parse('https://good.test:${site.port}/')),
           1 << 20,
           lookUp: resolvingTo(['127.0.0.1']),
-          isLocal: (_) => false,
+          isNotPublic: (_) => false,
           trusted: trusted,
         ),
         throwsA(notConnectedBy('TLS')),
@@ -279,7 +279,7 @@ void main() {
           OutgoingGet(Uri.parse('https://good.test:${tarpit.port}/')),
           1 << 20,
           lookUp: resolvingTo(['127.0.0.1']),
-          isLocal: (_) => false,
+          isNotPublic: (_) => false,
           trusted: trusted,
           quiet: const Duration(seconds: 1),
         ),

@@ -403,11 +403,11 @@ void main() {
 
     Future<CarriesOutWebRequests> reading({
       int maxBodyBytes = 1 << 20,
-      Set<String> localHosts = const {},
+      Set<String> notPublicHosts = const {},
       Set<String> unreachableHosts = const {},
     }) => startDriver(
       {bot: reader},
-      localHosts: localHosts,
+      notPublicHosts: notPublicHosts,
       unreachableHosts: unreachableHosts,
       refused: refused.add,
       now: () => clock,
@@ -581,7 +581,7 @@ void main() {
 
     group('a redirect to one named download site', () {
       final download = Origin.parse('https://download.example')!;
-      final toDownload = RedirectsTo.of(download)!;
+      final toDownload = RedirectsTo.of([download])!;
 
       test('follows one hop there, query and all, without the secret, '
           'recording the site', () async {
@@ -627,6 +627,18 @@ void main() {
         expect(whyNot(out), WhyNotFollowed.otherOrigin);
         expect(notFollowed(out).notFollowed.to, files);
         expect(calls.where((c) => c.url.host == 'files.example'), isEmpty);
+      });
+
+      test('follows one hop to any of several named sites', () async {
+        site['GET https://api.example/a'] = redirect('https://files.example/f');
+        site['GET https://files.example/f'] = answer(200, 'f');
+        final r = await ran(
+          (await reading()).carryOutWebRequest(
+            get('/a', redirects: RedirectsTo.of([download, files])!),
+          ),
+        );
+        expect((r.body as TextBody).text, 'f');
+        expect(r.redirects, [files]);
       });
 
       // The sign-in names fields of its own API's replies, not the download
@@ -800,30 +812,30 @@ void main() {
         expect(r.redirects, [cdn]);
       });
 
-      test('answers localNetworkAddress for a hop whose name resolves only '
-          'to the local network, reaching nothing there', () async {
+      test('answers notPublicAddress for a hop whose name resolves to no '
+          'public address, reaching nothing there', () async {
         site['GET https://api.example/a'] = redirect(
           'http://router.example/admin',
         );
-        final out = await (await reading(localHosts: {'router.example'}))
+        final out = await (await reading(notPublicHosts: {'router.example'}))
             .carryOutWebRequest(unsigned('/a'));
-        expect(whyNot(out), WhyNotFollowed.localNetworkAddress);
+        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
         expect(notFollowed(out).notFollowed.to, router);
         expect(notFollowed(out).status.code, 302);
         expect(notFollowed(out).redirects, isEmpty);
         expect(refused, [Uri.parse('http://router.example/admin')]);
-        expect(log.last, contains('local network'));
+        expect(log.last, contains("no public address"));
       });
 
       // The request itself never left, so it is safe to retry: not a stop
       // partway.
-      test('answers NothingRan for a request whose own name resolves only '
-          'to the local network', () async {
-        final out = await (await reading(localHosts: {'api.example'}))
+      test('answers NothingRan for a request whose own name resolves to no '
+          'public address', () async {
+        final out = await (await reading(notPublicHosts: {'api.example'}))
             .carryOutWebRequest(unsigned('/a'));
         expect(
           (out as NothingRan).why,
-          'api.example resolves only to the local network',
+          'api.example resolves to no public address',
         );
         expect(refused, [Uri.parse('https://api.example/a')]);
         expect(calls, isEmpty);
@@ -851,12 +863,12 @@ void main() {
       });
 
       test('answers NothingRan, with no request sent, when the sign-in\'s '
-          'token service resolves only to the local network', () async {
-        final out = await (await reading(localHosts: {'auth.example'}))
+          'token service resolves to no public address', () async {
+        final out = await (await reading(notPublicHosts: {'auth.example'}))
             .carryOutWebRequest(get('/a'));
         expect(
           (out as NothingRan).why,
-          'some-bot: token: auth.example resolves only to the local network',
+          'some-bot: token: auth.example resolves to no public address',
         );
         expect(refused, [Uri.parse('https://auth.example/token')]);
         expect(calls, isEmpty);
@@ -865,9 +877,9 @@ void main() {
       test('keeps the hops before a refused one', () async {
         site['GET https://api.example/a'] = redirect('https://cdn.example/f');
         site['GET https://cdn.example/f'] = redirect('http://router.example/');
-        final out = await (await reading(localHosts: {'router.example'}))
+        final out = await (await reading(notPublicHosts: {'router.example'}))
             .carryOutWebRequest(unsigned('/a'));
-        expect(whyNot(out), WhyNotFollowed.localNetworkAddress);
+        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
         expect(notFollowed(out).redirects, [cdn]);
       });
 
@@ -877,16 +889,16 @@ void main() {
           'https://download.example/f',
         );
         site['GET https://download.example/f'] = answer(200, 'f');
-        final out = await (await reading(localHosts: {'download.example'}))
+        final out = await (await reading(notPublicHosts: {'download.example'}))
             .carryOutWebRequest(
               get(
                 '/a',
-                redirects: RedirectsTo.of(
+                redirects: RedirectsTo.of([
                   Origin.parse('https://download.example')!,
-                )!,
+                ])!,
               ),
             );
-        expect(whyNot(out), WhyNotFollowed.localNetworkAddress);
+        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
         expect(refused, [Uri.parse('https://download.example/f')]);
       });
 
@@ -899,7 +911,7 @@ void main() {
           (await reading()).carryOutWebRequest(
             get(
               '/a',
-              redirects: RedirectsTo.of(Origin.parse('https://127.0.0.1')!)!,
+              redirects: RedirectsTo.of([Origin.parse('https://127.0.0.1')!])!,
             ),
           ),
         );
@@ -1040,7 +1052,9 @@ void main() {
       await (await reading()).carryOutWebRequest(
         get(
           '/a',
-          redirects: RedirectsTo.of(Origin.parse('https://download.example')!)!,
+          redirects: RedirectsTo.of([
+            Origin.parse('https://download.example')!,
+          ])!,
         ),
       );
       expect(log.single, contains('https://download.example'));
@@ -1056,7 +1070,9 @@ void main() {
       final out = await (await reading()).carryOutWebRequest(
         get(
           '/a',
-          redirects: RedirectsTo.of(Origin.parse('https://download.example')!)!,
+          redirects: RedirectsTo.of([
+            Origin.parse('https://download.example')!,
+          ])!,
         ),
       );
       // A followed hop changed nothing, so nothing is known to be done.
@@ -1390,7 +1406,7 @@ void main() {
       );
       site['GET https://cdn.example/any/where?sig=1'] = answer(200, 'image');
       final out = await (await sending()).carryOutWebRequest(
-        read('/v27.0/123/media', RedirectsTo.of(cdn)!),
+        read('/v27.0/123/media', RedirectsTo.of([cdn])!),
       );
       expect(successful(out).redirects, [cdn]);
       expect(calls.last.headers, isNot(contains('authorization')));

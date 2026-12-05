@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 /// [httpCall] with loopback, where these tests' sites listen, standing in
 /// for a public address.
 Future<HttpResult> callSite(OutgoingRequest request, int maxBytes) =>
-    httpCall(request, maxBytes, isLocal: (_) => false);
+    httpCall(request, maxBytes, isNotPublic: (_) => false);
 
 void main() {
   late HttpServer site;

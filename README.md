@@ -37,15 +37,16 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    alone, so it can't know that a sign-in next to an origin outside its file
    would hand a token to a stranger. Only the driver can, and it refuses that
    web request.
-3. **Nothing reaches the local network.** The airlock approves a name, not
-   where it resolves, and a public name can resolve to a router's admin
-   page, a tailnet host or a cloud's metadata address. So for every
+3. **Nothing reaches an address outside the public internet.** The
+   airlock approves a name, not where it resolves, and a public name can
+   resolve to a router's admin page, a tailnet host or a cloud's metadata
+   address, or to a range no public site is reached at. So for every
    connection (the request, a sign-in's token fetch, each redirect) the
    driver resolves the name itself, connects only to an address for which
-   `isLocalNetworkAddress` is false, and runs TLS against the name, not the
+   `isNotPublicAddress` is false, and runs TLS against the name, not the
    address. When there is none, nothing is sent: the request answers
    `NothingRan`, a token fetch makes it `NothingRan` too, and a redirect is
-   answered `localNetworkAddress`. A name with several addresses tries
+   answered `notPublicAddress`. A name with several addresses tries
    each 250 ms after the one before, and the first to connect wins. When
    the request itself can't connect within ten seconds (the name doesn't
    resolve, no address answers, or TLS fails or stalls), nothing of it was
@@ -86,15 +87,16 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
      site's path prefix, each with no query, carrying the sign-in. Such a
      hop must also stay where the sign-in reaches: one of its `origins`,
      and under its `pathPrefixes` there.
-   - `RedirectsTo` follows exactly one hop, to one named https site, with
+   - `RedirectsTo` follows exactly one hop, to one of a set of named
+     https sites (such as a team site and a OneDrive), with
      no sign-in. That is a signed download address, such as Microsoft
      Graph's file content, whose query carries its own permission. The
      sign-in need not list that site, since its secret never goes there.
    - `RedirectsToAnyPublicSite` follows up to five hops to any http or
-     https site outside the local network, never with a sign-in, for a
+     https site at a public address, never with a sign-in, for a
      grant to any address. A remote site picks each hop, and like every
-     connection (step 3) a hop never reaches the local network: it is
-     answered `localNetworkAddress` before any byte is sent.
+     connection (step 3) a hop never reaches an address that isn't public: it is
+     answered `notPublicAddress` before any byte is sent.
    - `FollowsNoRedirect` follows none.
 
    Every hop followed is in `WebResponse.redirects` as its site alone. A
@@ -142,10 +144,10 @@ to, each https, since the secret travels there. A `Credential` comes only
 from its file, through `Credential.parse`, and its sites and pins can't
 be changed once read. The driver connects to every site directly, never
 through a proxy that `http_proxy` or `https_proxy` names; a deployment
-that needs a proxy passes its own `HttpCall`, which must still refuse the
-local network (a proxy resolves names itself, so it has to do the check). Every kind also takes two
-optional reply fields, each a path of keys such as `error.code`
-or `messages.0.id` (a number indexes a list): `created`, naming what a 2xx
+that needs a proxy passes its own `HttpCall`, which must still refuse an
+address that isn't public (a proxy resolves names itself, so it has to
+do the check). Every kind also takes two optional reply fields, each a
+path of keys such as `error.code` or `messages.0.id` (a number indexes a list): `created`, naming what a 2xx
 reply made, and `refusedBecause`, naming why a non-2xx reply refused. Either
 reads text, or a whole number as its digits.
 

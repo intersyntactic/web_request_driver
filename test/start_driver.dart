@@ -84,19 +84,19 @@ typedef FakeSite = Future<HttpResult> Function(
 );
 
 /// [site] as the [HttpCall] the driver takes. A request to one of
-/// [localHosts] is refused as if every address it resolved to were local,
+/// [notPublicHosts] is refused as if no address it resolved to were public,
 /// and one to [unreachableHosts] as if no address answered. Either reaches
 /// nothing, and is passed to [refused].
 HttpCall callingFake(
   FakeSite site, {
-  Set<String> localHosts = const {},
+  Set<String> notPublicHosts = const {},
   Set<String> unreachableHosts = const {},
   void Function(Uri url)? refused,
 }) =>
     (request, maxBytes) => switch (request) {
-      _ when localHosts.contains(request.url.host) => throw _refuse(
+      _ when notPublicHosts.contains(request.url.host) => throw _refuse(
         request.url,
-        LocalNetworkAddressRefused(request.url.host),
+        NotPublicAddressRefused(request.url.host),
         refused,
       ),
       _ when unreachableHosts.contains(request.url.host) => throw _refuse(
@@ -130,20 +130,21 @@ NothingSent _refuse(Uri url, NothingSent why, void Function(Uri)? refused) {
 
 /// Starts a [WebRequestDriver] for this process's user on a fresh socket,
 /// closed when the test ends, and returns a caller of it, so every request
-/// and answer crosses the wire. [localHosts], [unreachableHosts] and
+/// and answer crosses the wire. [notPublicHosts], [unreachableHosts] and
 /// [refused] are as [callingFake] takes them, and need [http].
 Future<CarriesOutWebRequests> startDriver(
   Map<SignIn, Credential> signIns, {
   FakeSite? http,
-  Set<String> localHosts = const {},
+  Set<String> notPublicHosts = const {},
   Set<String> unreachableHosts = const {},
   void Function(Uri url)? refused,
   DateTime Function()? now,
   void Function(String line)? log,
   int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
 }) async {
-  if (http == null && (localHosts.isNotEmpty || unreachableHosts.isNotEmpty)) {
-    throw ArgumentError('localHosts and unreachableHosts need a fake http');
+  if (http == null &&
+      (notPublicHosts.isNotEmpty || unreachableHosts.isNotEmpty)) {
+    throw ArgumentError('notPublicHosts and unreachableHosts need a fake http');
   }
   final socket = await freshSocket();
   final driver = await WebRequestDriver.start(
@@ -154,7 +155,7 @@ Future<CarriesOutWebRequests> startDriver(
         ? null
         : callingFake(
             http,
-            localHosts: localHosts,
+            notPublicHosts: notPublicHosts,
             unreachableHosts: unreachableHosts,
             refused: refused,
           ),

@@ -18,8 +18,8 @@ typedef HttpResult = ({int status, Uint8List? body, Uri? location});
 
 /// Sends [request], reading at most [maxBytes] of the body and never
 /// following a redirect, and connecting only to an address for which
-/// [isLocalNetworkAddress] is false: with none, it throws
-/// [LocalNetworkAddressRefused] before any byte is sent. When it knows no
+/// [isNotPublicAddress] is false: with none, it throws
+/// [NotPublicAddressRefused] before any byte is sent. When it knows no
 /// byte was sent for another reason, it throws [NotConnected]. Injected, so
 /// the driver is testable without a network.
 typedef HttpCall = Future<HttpResult> Function(
@@ -68,12 +68,12 @@ sealed class NothingSent implements Exception {
   final String host;
 }
 
-/// Every address [host] resolved to is on the local network.
-final class LocalNetworkAddressRefused extends NothingSent {
-  const LocalNetworkAddressRefused(super.host);
+/// Every address [host] resolved to is outside the public internet.
+final class NotPublicAddressRefused extends NothingSent {
+  const NotPublicAddressRefused(super.host);
 
   @override
-  String toString() => '$host resolves only to the local network';
+  String toString() => '$host resolves to no public address';
 }
 
 /// No connection to [host] was made: its name didn't resolve, no address
@@ -362,12 +362,12 @@ final class WebRequestDriver {
           return NothingRan('$e');
         }
         switch (e) {
-          case LocalNetworkAddressRefused():
-            _log('${method.http} $at: hop refused, local network address');
+          case NotPublicAddressRefused():
+            _log('${method.http} $at: hop refused, no public address');
             return Ran(
               RedirectNotFollowedResponse(
                 redirectedBy,
-                RedirectNotFollowed(WhyNotFollowed.localNetworkAddress, to: at),
+                RedirectNotFollowed(WhyNotFollowed.notPublicAddress, to: at),
                 redirects: redirects.sublist(0, redirects.length - 1),
               ),
             );
@@ -718,14 +718,14 @@ extension on Method {
 /// logbook would not show it.
 ///
 /// Every request resolves its host with [lookUp] and connects only to an
-/// address [isLocal] is false for, verifying https against the host's name,
+/// address [isNotPublic] is false for, verifying https against the host's name,
 /// trusting what [trusted] does (the system's roots by default).
 Future<HttpResult> httpCall(
   OutgoingRequest request,
   int maxBytes, {
   Future<List<InternetAddress>> Function(String host) lookUp =
       InternetAddress.lookup,
-  bool Function(List<int> rawAddress) isLocal = isLocalNetworkAddress,
+  bool Function(List<int> rawAddress) isNotPublic = isNotPublicAddress,
   SecurityContext? trusted,
   Duration quiet = const Duration(seconds: 10),
 }) async {
@@ -741,10 +741,10 @@ Future<HttpResult> httpCall(
     // route nobody decided. A deployment that needs one passes its own
     // HttpCall to the driver.
     ..findProxy = (_) => 'DIRECT';
-  client.connectionFactory = (url, _, _) => _connectOutsideLocalNetwork(
+  client.connectionFactory = (url, _, _) => _connectToPublicAddress(
     url,
     lookUp: lookUp,
-    isLocal: isLocal,
+    isNotPublic: isNotPublic,
     trusted: trusted,
     quiet: quiet,
   );
@@ -785,17 +785,17 @@ Future<HttpResult> httpCall(
 /// tried alongside it, as `dart:io` does for a name with several addresses.
 const _staggerAttempts = Duration(milliseconds: 250);
 
-/// A connection to [url]'s host at an address [isLocal] is false for. The
+/// A connection to [url]'s host at an address [isNotPublic] is false for. The
 /// addresses are tried in the order [lookUp] gave them, each starting
 /// [_staggerAttempts] after the one before, and the first to connect wins,
 /// so one that never answers can't use up the whole timeout. TLS runs here,
 /// not in `dart:io`, which uses a factory's socket as it is:
 /// [SecureSocket.secure] checks the certificate against the host's name,
 /// never the address connected to. Every failure here is a [NothingSent].
-Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
+Future<ConnectionTask<Socket>> _connectToPublicAddress(
   Uri url, {
   required Future<List<InternetAddress>> Function(String host) lookUp,
-  required bool Function(List<int> rawAddress) isLocal,
+  required bool Function(List<int> rawAddress) isNotPublic,
   required SecurityContext? trusted,
   required Duration quiet,
 }) async {
@@ -809,11 +809,11 @@ Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
     throw NotConnected(host, 'lookup timed out');
   }
   if (resolved.isEmpty) throw NotConnected(host, 'lookup found no address');
-  final outside = [
+  final public = [
     for (final address in resolved)
-      if (!isLocal(address.rawAddress)) address,
+      if (!isNotPublic(address.rawAddress)) address,
   ];
-  if (outside.isEmpty) throw LocalNetworkAddressRefused(host);
+  if (public.isEmpty) throw NotPublicAddressRefused(host);
 
   // `dart:io` cancels this task when its connectionTimeout passes, which
   // must stop every attempt and close any socket that connects after.
@@ -821,7 +821,7 @@ Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
   final attempts = <ConnectionTask<Socket>>[];
   final won = Completer<Socket>();
   ConnectionTask<Socket>? winner;
-  var unfinished = outside.length;
+  var unfinished = public.length;
   String? lastFailure;
 
   Future<void> attempt(InternetAddress address) async {
@@ -865,7 +865,7 @@ Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
     }
   }
 
-  for (final (i, address) in outside.indexed) {
+  for (final (i, address) in public.indexed) {
     // Anything an attempt throws besides a SocketException goes to whoever
     // waits on [won], so it is never left without a listener.
     unawaited(
