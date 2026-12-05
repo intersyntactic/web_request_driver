@@ -83,15 +83,14 @@ typedef FakeSite = Future<HttpResult> Function(
   int maxBytes,
 );
 
-/// [site] as the [HttpCall] the driver takes. A hop that must stay outside
-/// the local network is refused, reaching nothing, when its host is one of
-/// [localHosts], as if every address it resolved to were local.
+/// [site] as the [HttpCall] the driver takes. A request is refused,
+/// reaching nothing, when its host is one of [localHosts], as if every
+/// address it resolved to were local.
 HttpCall callingFake(FakeSite site, {Set<String> localHosts = const {}}) =>
     (request, maxBytes) => switch (request) {
-      OutgoingGetOutsideLocalNetwork(:final url)
-          when localHosts.contains(url.host) =>
-        throw LocalNetworkAddressRefused(url.host),
-      OutgoingGet() || OutgoingGetOutsideLocalNetwork() => site(
+      _ when localHosts.contains(request.url.host) =>
+        throw LocalNetworkAddressRefused(request.url.host),
+      OutgoingGet() => site(
         Method.get,
         request.url,
         {'authorization': ?request.authorization},

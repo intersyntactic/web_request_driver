@@ -2,21 +2,24 @@
 
 ## 0.17.0
 
-On is_web_request_vocabulary 0.4.0, is_web_address_vocabulary 0.2.0 and
+On is_web_request_vocabulary 0.4.1, is_web_address_vocabulary 0.2.0 and
 is_outcome_vocabulary 0.2.0. Origins compare as sites: a grant to
 `https://127.0.0.1` covers a hop to `https://2130706433`, and a hop whose
 site no longer parses (a trailing-dot domain, an IPv6 zone, a non-decimal
 port) is answered `notAWebAddress`.
 
+- Nothing the driver sends reaches the local network: not the request,
+  not a sign-in's token fetch, not a redirect. `httpCall` resolves every
+  name itself, connects only to an address for which
+  `isLocalNetworkAddress` is false, and runs TLS itself against the name,
+  since `dart:io` would use a connection factory's socket unencrypted.
+  With no such address nothing is sent and `LocalNetworkAddressRefused` is
+  thrown: the request answers `NothingRan`, and a redirect answers
+  `RedirectNotFollowedResponse` with `localNetworkAddress`. An `HttpCall`
+  a deployment passes in must refuse the same way. A deployment that
+  reached a service on its own network through the driver no longer can.
 - `RedirectsToAnyPublicSite` follows up to five hops to any http(s) site,
-  never with a sign-in, and never into the local network. A hop goes out
-  as `OutgoingGetOutsideLocalNetwork`: `httpCall` resolves its name,
-  connects only to an address for which `isLocalNetworkAddress` is false,
-  and runs TLS itself against the name, since `dart:io` would use a
-  connection factory's socket unencrypted. When there is no such address,
-  nothing is sent and the answer is `RedirectNotFollowedResponse` with
-  `localNetworkAddress`. An `HttpCall` a deployment passes in must handle
-  the new case, and throw `LocalNetworkAddressRefused` to refuse one.
+  never with a sign-in.
 
 - A request carries no headers. Its body is a `RequestBody` whose typed
   `ContentType` is the only header of the caller's that is sent, so the

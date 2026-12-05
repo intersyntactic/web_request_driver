@@ -810,20 +810,28 @@ void main() {
         expect(log.last, contains('local network'));
       });
 
-      // A deployment's own HttpCall may refuse the request itself, which
-      // then never left: safe to retry, so not a stop partway.
-      test('answers NothingRan when the request itself is refused', () async {
-        final driver = await startDriver(
-          {},
-          log: log.add,
-          http: (_, url, _, _, _) async =>
-              throw LocalNetworkAddressRefused(url.host),
-        );
-        final out = await driver.carryOutWebRequest(unsigned('/a'));
+      // The request itself never left, so it is safe to retry: not a stop
+      // partway.
+      test('answers NothingRan for a request whose own name resolves only '
+          'to the local network', () async {
+        final out = await (await reading(localHosts: {'api.example'}))
+            .carryOutWebRequest(unsigned('/a'));
         expect(
           (out as NothingRan).why,
           'api.example resolves only to the local network',
         );
+        expect(calls, isEmpty);
+      });
+
+      test('answers NothingRan, with no request sent, when the sign-in\'s '
+          'token service resolves only to the local network', () async {
+        final out = await (await reading(localHosts: {'auth.example'}))
+            .carryOutWebRequest(get('/a'));
+        expect(
+          (out as NothingRan).why,
+          'some-bot: token: auth.example resolves only to the local network',
+        );
+        expect(calls.where((c) => c.url.host == 'api.example'), isEmpty);
       });
 
       test('keeps the hops before a refused one', () async {
@@ -835,24 +843,23 @@ void main() {
         expect(notFollowed(out).redirects, [cdn]);
       });
 
-      // Under another rule the grant names the site itself, so where its
-      // name resolves is the airlock's call, already made.
-      test('checks no hop under a rule naming its site', () async {
+      // A grant naming the site approves the name, not where it resolves.
+      test('checks a hop under a rule naming its site too', () async {
         site['GET https://api.example/a'] = redirect(
           'https://download.example/f',
         );
         site['GET https://download.example/f'] = answer(200, 'f');
-        final r = await ran(
-          (await reading(localHosts: {'download.example'})).carryOutWebRequest(
-            get(
-              '/a',
-              redirects: RedirectsTo.of(
-                Origin.parse('https://download.example')!,
-              )!,
-            ),
-          ),
-        );
-        expect((r.body as TextBody).text, 'f');
+        final out = await (await reading(localHosts: {'download.example'}))
+            .carryOutWebRequest(
+              get(
+                '/a',
+                redirects: RedirectsTo.of(
+                  Origin.parse('https://download.example')!,
+                )!,
+              ),
+            );
+        expect(whyNot(out), WhyNotFollowed.localNetworkAddress);
+        expect(calls.where((c) => c.url.host == 'download.example'), isEmpty);
       });
 
       // The grant judges a hop by its site, so the driver must dial that

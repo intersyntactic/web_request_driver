@@ -17,8 +17,10 @@ import 'credential.dart';
 typedef HttpResult = ({int status, Uint8List? body, Uri? location});
 
 /// Sends [request], reading at most [maxBytes] of the body and never
-/// following a redirect. Injected, so the driver is testable without a
-/// network.
+/// following a redirect, and connecting only to an address for which
+/// [isLocalNetworkAddress] is false: with none, it throws
+/// [LocalNetworkAddressRefused] before any byte is sent. Injected, so the
+/// driver is testable without a network.
 typedef HttpCall = Future<HttpResult> Function(
   OutgoingRequest request,
   int maxBytes,
@@ -57,16 +59,8 @@ final class OutgoingChange extends OutgoingRequest {
   final RequestBody? body;
 }
 
-/// A GET of a hop under [RedirectsToAnyPublicSite]: never with a sign-in,
-/// and connected only to an address [isLocalNetworkAddress] is false for. An
-/// [HttpCall] that finds none throws [LocalNetworkAddressRefused] before
-/// any byte is sent.
-final class OutgoingGetOutsideLocalNetwork extends OutgoingRequest {
-  const OutgoingGetOutsideLocalNetwork(super.url);
-}
-
-/// Every address [host] resolved to is on the local network, so an
-/// [OutgoingGetOutsideLocalNetwork] was not sent.
+/// Every address [host] resolved to is on the local network, so the
+/// request was not sent.
 final class LocalNetworkAddressRefused implements Exception {
   const LocalNetworkAddressRefused(this.host);
 
@@ -344,8 +338,8 @@ final class WebRequestDriver {
       try {
         r = await _http(send, maxBodyBytes);
       } on LocalNetworkAddressRefused catch (e) {
-        // Nothing was sent. Before a redirect, only a deployment's own
-        // HttpCall can refuse, and the request never left.
+        // Nothing was sent. Before a redirect, it is the request itself that
+        // never left; after one, it is the redirect that was not followed.
         if (redirectedBy == null) {
           _log('${method.http} $at: refused, local network address');
           return NothingRan('$e');
@@ -412,17 +406,10 @@ final class WebRequestDriver {
               at = fetch.site;
               redirectedBy = status;
               withoutSignIn = !sendsSignIn;
-              send = switch (granted.redirects) {
-                RedirectsToAnyPublicSite() => OutgoingGetOutsideLocalNetwork(
-                  fetch.uri,
-                ),
-                FollowsNoRedirect() ||
-                RedirectsStayUnder() ||
-                RedirectsTo() => OutgoingGet(
-                  fetch.uri,
-                  authorization: sendsSignIn ? authorization : null,
-                ),
-              };
+              send = OutgoingGet(
+                fetch.uri,
+                authorization: sendsSignIn ? authorization : null,
+              );
           }
       }
     }
@@ -614,6 +601,8 @@ final class WebRequestDriver {
         ),
         _maxTokenBytes,
       );
+    } on LocalNetworkAddressRefused catch (e) {
+      throw _TokenRefused('token: $e');
     } on IOException catch (e) {
       throw _TokenRefused('token: ${_failure(e)}');
     } on TimeoutException {
@@ -704,10 +693,9 @@ extension on Method {
 /// follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
 ///
-/// An [OutgoingGetOutsideLocalNetwork] resolves its host with [lookUp] and
-/// connects only to an address [isLocal] is false for, verifying https against
-/// the host's name, trusting what [trusted] does (the system's roots by
-/// default).
+/// Every request resolves its host with [lookUp] and connects only to an
+/// address [isLocal] is false for, verifying https against the host's name,
+/// trusting what [trusted] does (the system's roots by default).
 Future<HttpResult> httpCall(
   OutgoingRequest request,
   int maxBytes, {
@@ -716,10 +704,9 @@ Future<HttpResult> httpCall(
   bool Function(List<int> rawAddress) isLocal = isLocalNetworkAddress,
   SecurityContext? trusted,
 }) async {
-  final (method, body, outsideLocalNetwork) = switch (request) {
-    OutgoingGet() => (Method.get, null, false),
-    OutgoingGetOutsideLocalNetwork() => (Method.get, null, true),
-    OutgoingChange(:final method, :final body) => (method.method, body, false),
+  final (method, body) = switch (request) {
+    OutgoingGet() => (Method.get, null),
+    OutgoingChange(:final method, :final body) => (method.method, body),
   };
   const quiet = Duration(seconds: 10);
   final client = HttpClient()
@@ -728,15 +715,13 @@ Future<HttpResult> httpCall(
     // route nobody decided. A deployment that needs one passes its own
     // HttpCall to the driver.
     ..findProxy = (_) => 'DIRECT';
-  if (outsideLocalNetwork) {
-    client.connectionFactory = (url, _, _) => _connectOutsideLocalNetwork(
-      url,
-      lookUp: lookUp,
-      isLocal: isLocal,
-      trusted: trusted,
-      quiet: quiet,
-    );
-  }
+  client.connectionFactory = (url, _, _) => _connectOutsideLocalNetwork(
+    url,
+    lookUp: lookUp,
+    isLocal: isLocal,
+    trusted: trusted,
+    quiet: quiet,
+  );
   try {
     final req = await client.openUrl(method.http, request.url)
       ..followRedirects = false;

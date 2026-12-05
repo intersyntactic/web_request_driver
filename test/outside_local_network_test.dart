@@ -2,13 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:is_web_request_driver/is_web_request_driver.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
 import 'test_certificates.dart';
 
-/// [httpCall] on a hop that must stay outside the local network, against
-/// real sockets: a site on loopback that counts every connection, and
-/// names resolved by a fake lookup.
+/// [httpCall] staying outside the local network, against real sockets: a
+/// site on loopback that counts every connection, and names resolved by a
+/// fake lookup.
 void main() {
   late HttpServer site;
   late ServerSocket listening;
@@ -57,7 +58,7 @@ void main() {
       () async {
         await expectLater(
           httpCall(
-            OutgoingGetOutsideLocalNetwork(
+            OutgoingGet(
               Uri.parse('http://public.test:${listening.port}/admin'),
             ),
             1 << 20,
@@ -78,7 +79,7 @@ void main() {
 
   test('connects only to an address that passed', () async {
     final r = await httpCall(
-      OutgoingGetOutsideLocalNetwork(hop('mixed.test')),
+      OutgoingGet(hop('mixed.test')),
       1 << 20,
       lookUp: resolvingTo(['10.0.0.1', '127.0.0.1']),
       // Loopback stands in for a public address; 10.x stays local.
@@ -88,13 +89,31 @@ void main() {
     expect(utf8.decode(r.body!), 'answered');
   });
 
-  test('an OutgoingGet is not checked: only a hop is', () async {
-    final r = await httpCall(
-      OutgoingGet(Uri.parse('http://127.0.0.1:${site.port}/')),
-      1 << 20,
-      lookUp: (_) => fail('an OutgoingGet resolved through lookUp'),
+  // With nothing injected: the real lookup and the real local-network test.
+  test('refuses loopback by default, sending nothing', () async {
+    await expectLater(
+      httpCall(
+        OutgoingGet(Uri.parse('http://127.0.0.1:${listening.port}/')),
+        1 << 20,
+      ),
+      throwsA(isA<LocalNetworkAddressRefused>()),
     );
-    expect(r.status, 200);
+    expect(accepted, 0);
+  });
+
+  test('refuses a request that changes something, sending nothing', () async {
+    await expectLater(
+      httpCall(
+        OutgoingChange(
+          ChangingMethod.post,
+          Uri.parse('http://router.test:${listening.port}/admin'),
+        ),
+        1 << 20,
+        lookUp: resolvingTo(['192.168.1.1', '127.0.0.1']),
+      ),
+      throwsA(isA<LocalNetworkAddressRefused>()),
+    );
+    expect(accepted, 0);
   });
 
   group('https by address', () {
@@ -128,9 +147,7 @@ void main() {
     tearDown(() => secure.close(force: true));
 
     Future<HttpResult> fetch(String host) => httpCall(
-      OutgoingGetOutsideLocalNetwork(
-        Uri.parse('https://$host:${secure.port}/'),
-      ),
+      OutgoingGet(Uri.parse('https://$host:${secure.port}/')),
       1 << 20,
       lookUp: resolvingTo(['127.0.0.1']),
       isLocal: (_) => false,
@@ -158,9 +175,7 @@ void main() {
     test('never speaks plain HTTP to an https address', () async {
       await expectLater(
         httpCall(
-          OutgoingGetOutsideLocalNetwork(
-            Uri.parse('https://good.test:${site.port}/'),
-          ),
+          OutgoingGet(Uri.parse('https://good.test:${site.port}/')),
           1 << 20,
           lookUp: resolvingTo(['127.0.0.1']),
           isLocal: (_) => false,

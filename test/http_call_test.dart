@@ -5,6 +5,11 @@ import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
+/// [httpCall] with loopback, where these tests' sites listen, standing in
+/// for a public address.
+Future<HttpResult> callSite(OutgoingRequest request, int maxBytes) =>
+    httpCall(request, maxBytes, isLocal: (_) => false);
+
 void main() {
   late HttpServer site;
   late HttpServer elsewhere;
@@ -60,14 +65,14 @@ void main() {
     ('PUT', 307, (Uri u) => OutgoingChange(ChangingMethod.put, u, body: body)),
   ]) {
     test('answers a $name redirect $status without following it', () async {
-      final r = await httpCall(send(url('?status=$status')), 1 << 20);
+      final r = await callSite(send(url('?status=$status')), 1 << 20);
       expect(r.status, status);
       expect(reachedElsewhere, isEmpty);
     });
   }
 
   test('carries out a request that is not redirected', () async {
-    final r = await httpCall(
+    final r = await callSite(
       OutgoingChange(ChangingMethod.post, url(''), body: body),
       1 << 20,
     );
@@ -76,7 +81,7 @@ void main() {
   });
 
   test('sends only the body, its content type and the sign-in', () async {
-    await httpCall(
+    await callSite(
       OutgoingChange(
         ChangingMethod.post,
         url(''),
@@ -107,7 +112,7 @@ void main() {
       HttpOverrides.global = before;
       await proxy.close(force: true);
     });
-    final r = await httpCall(
+    final r = await callSite(
       OutgoingChange(
         ChangingMethod.post,
         url(''),
