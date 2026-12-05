@@ -129,16 +129,44 @@ void main() {
     );
   }
 
+  // The address judged local is where [listening] counts connections, so a
+  // connection there, even one that fails over to ::1, is seen.
   test('connects only to an address that passed', () async {
+    final public = await HttpServer.bind(
+      InternetAddress.loopbackIPv6,
+      listening.port,
+      v6Only: true,
+    );
+    addTearDown(() => public.close(force: true));
+    public.listen((r) async {
+      await r.drain<void>();
+      r.response.write('answered');
+      await r.response.close();
+    });
     final r = await httpCall(
-      OutgoingGet(hop('mixed.test')),
+      OutgoingGet(Uri.parse('http://mixed.test:${listening.port}/')),
       1 << 20,
-      lookUp: resolvingTo(['10.0.0.1', '127.0.0.1']),
-      // Loopback stands in for a public address; 10.x stays local.
-      isLocal: (raw) => raw.first == 10,
+      lookUp: resolvingTo(['127.0.0.1', '::1']),
+      // ::1 stands in for a public address; IPv4 loopback stays local.
+      isLocal: (raw) => raw.length == 4,
     );
     expect(r.status, 200);
     expect(utf8.decode(r.body!), 'answered');
+    expect(accepted, 0);
+  });
+
+  // [quiet] is a second, so each stall gives up quickly.
+  test('says nothing was sent when no address ever answers', () async {
+    await expectLater(
+      httpCall(
+        OutgoingGet(hop('silent.test')),
+        1 << 20,
+        lookUp: resolvingTo(['192.0.2.1']),
+        isLocal: (_) => false,
+        quiet: const Duration(seconds: 1),
+      ),
+      throwsA(isA<NotConnected>()),
+    );
   });
 
   // With nothing injected: the real lookup and the real local-network test.
@@ -231,6 +259,31 @@ void main() {
           trusted: trusted,
         ),
         throwsA(notConnectedBy('TLS')),
+      );
+    });
+
+    // A site that accepts and never answers the TLS hello: nothing of the
+    // request was sent, so it is NotConnected, not an ordinary socket error.
+    test('says nothing was sent when TLS never finishes', () async {
+      final tarpit = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final held = <Socket>[];
+      tarpit.listen(held.add);
+      addTearDown(() async {
+        for (final socket in held) {
+          socket.destroy();
+        }
+        await tarpit.close();
+      });
+      await expectLater(
+        httpCall(
+          OutgoingGet(Uri.parse('https://good.test:${tarpit.port}/')),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isLocal: (_) => false,
+          trusted: trusted,
+          quiet: const Duration(seconds: 1),
+        ),
+        throwsA(notConnectedBy('timed out')),
       );
     });
   });

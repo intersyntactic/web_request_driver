@@ -47,9 +47,11 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    `NothingRan`, a token fetch makes it `NothingRan` too, and a redirect is
    answered `localNetworkAddress`. A name with several addresses tries
    each 250 ms after the one before, and the first to connect wins. When
-   none can be reached (the name doesn't resolve, no address answers, or
-   TLS fails), nothing of the request was sent either, so it answers
-   `NothingRan`, which the airlock may try again.
+   the request itself can't connect within ten seconds (the name doesn't
+   resolve, no address answers, or TLS fails or stalls), nothing of it was
+   sent either, so it answers `NothingRan`, which the airlock may try
+   again. A redirect that can't connect stops partway instead, since the
+   request before it was sent.
 4. **The driver signs the request.** It does this the way the sign-in's kind
    says, and keeps any token until five minutes before it expires. Concurrent
    web requests share a single fetch.

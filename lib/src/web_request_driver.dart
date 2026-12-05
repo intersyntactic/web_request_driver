@@ -712,9 +712,9 @@ extension on Method {
   String get http => name.toUpperCase();
 }
 
-/// [HttpCall] over `dart:io`, giving up after ten seconds without progress.
-/// A redirect is answered, not followed: the driver decides which to
-/// follow, since `dart:io` would send the request to any site and the
+/// [HttpCall] over `dart:io`, giving up after [quiet] (ten seconds) without
+/// progress. A redirect is answered, not followed: the driver decides which
+/// to follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
 ///
 /// Every request resolves its host with [lookUp] and connects only to an
@@ -727,14 +727,16 @@ Future<HttpResult> httpCall(
       InternetAddress.lookup,
   bool Function(List<int> rawAddress) isLocal = isLocalNetworkAddress,
   SecurityContext? trusted,
+  Duration quiet = const Duration(seconds: 10),
 }) async {
   final (method, body) = switch (request) {
     OutgoingGet() => (Method.get, null),
     OutgoingChange(:final method, :final body) => (method.method, body),
   };
-  const quiet = Duration(seconds: 10);
   final client = HttpClient()
-    ..connectionTimeout = quiet
+    // The factory gives up on connecting at [quiet] itself, as NotConnected,
+    // so this backstop must come later or a stall would read as sent.
+    ..connectionTimeout = quiet * 2
     // Never a proxy the environment names (`https_proxy` and the like): a
     // route nobody decided. A deployment that needs one passes its own
     // HttpCall to the driver.
@@ -864,9 +866,26 @@ Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
   }
 
   for (final (i, address) in outside.indexed) {
+    // Anything an attempt throws besides a SocketException goes to whoever
+    // waits on [won], so it is never left without a listener.
     unawaited(
-      Future<void>.delayed(_staggerAttempts * i, () => attempt(address)),
+      Future<void>.delayed(
+        _staggerAttempts * i,
+        () => attempt(address),
+      ).then<void>(
+        (_) {},
+        onError: (Object e, StackTrace stack) {
+          if (!won.isCompleted) won.completeError(e, stack);
+        },
+      ),
     );
+  }
+
+  void cancelAll() {
+    cancelled = true;
+    for (final task in attempts) {
+      task.cancel();
+    }
   }
 
   Future<Socket> secured() async {
@@ -882,10 +901,21 @@ Future<ConnectionTask<Socket>> _connectOutsideLocalNetwork(
     }
   }
 
-  return ConnectionTask.fromSocket(secured(), () {
-    cancelled = true;
-    for (final task in attempts) {
-      task.cancel();
-    }
-  });
+  // Connecting, TLS included, gives up here rather than at `dart:io`'s
+  // connectionTimeout, which would report the stall as an ordinary socket
+  // error, indistinguishable from one after the request was sent.
+  final connecting = secured();
+  return ConnectionTask.fromSocket(
+    connecting.timeout(
+      quiet,
+      onTimeout: () {
+        cancelAll();
+        // Its outcome is already this NotConnected: a socket that still
+        // arrives is closed, and a later failure has nothing to add.
+        connecting.then((late) => late.destroy()).ignore();
+        throw NotConnected(host, 'timed out');
+      },
+    ),
+    cancelAll,
+  );
 }
