@@ -11,6 +11,7 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
 import 'credential.dart';
+import 'socket_over_raw_socket.dart';
 
 /// One HTTP response: its [status], its [body] or null when the body ran
 /// past the call's limit, and the address a redirect names in [location].
@@ -818,25 +819,28 @@ Future<ConnectionTask<Socket>> _connectToPublicAddress(
   // `dart:io` cancels this task when its connectionTimeout passes, which
   // must stop every attempt and close any socket that connects after.
   var cancelled = false;
-  final attempts = <ConnectionTask<Socket>>[];
-  final won = Completer<Socket>();
-  ConnectionTask<Socket>? winner;
+  final attempts = <ConnectionTask<RawSocket>>[];
+  final won = Completer<RawSocket>();
+  ConnectionTask<RawSocket>? winner;
+  // The connection between connecting and the end of TLS, kept so a stall
+  // can close it: `dart:io`'s own sockets can't be closed mid-handshake.
+  RawSocket? handshaking;
   var unfinished = public.length;
   String? lastFailure;
 
   Future<void> attempt(InternetAddress address) async {
     try {
       if (cancelled || won.isCompleted) return;
-      final ConnectionTask<Socket> task;
+      final ConnectionTask<RawSocket> task;
       try {
-        task = await Socket.startConnect(address, url.port);
+        task = await RawSocket.startConnect(address, url.port);
       } on SocketException catch (e) {
         lastFailure = e.message;
         return;
       }
       attempts.add(task);
       if (cancelled) task.cancel();
-      final Socket socket;
+      final RawSocket socket;
       try {
         socket = await task.socket.timeout(
           quiet,
@@ -850,7 +854,7 @@ Future<ConnectionTask<Socket>> _connectToPublicAddress(
         return;
       }
       if (cancelled || won.isCompleted) {
-        socket.destroy();
+        socket.close().ignore();
       } else {
         winner = task;
         won.complete(socket);
@@ -886,17 +890,28 @@ Future<ConnectionTask<Socket>> _connectToPublicAddress(
     for (final task in attempts) {
       task.cancel();
     }
+    handshaking?.close().ignore();
   }
 
   Future<Socket> secured() async {
-    final socket = await won.future;
+    final raw = handshaking = await won.future;
     for (final task in attempts) {
       if (!identical(task, winner)) task.cancel();
     }
-    if (!url.isScheme('https')) return socket;
+    if (!url.isScheme('https')) {
+      handshaking = null;
+      return SocketOverRawSocket(raw);
+    }
     try {
-      return await SecureSocket.secure(socket, host: host, context: trusted);
+      final secure = await RawSecureSocket.secure(
+        raw,
+        host: host,
+        context: trusted,
+      );
+      handshaking = null;
+      return SocketOverRawSocket(secure);
     } on TlsException catch (e) {
+      raw.close().ignore();
       throw NotConnected(host, 'TLS: ${e.message}');
     }
   }
