@@ -37,14 +37,30 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    alone, so it can't know that a sign-in next to an origin outside its file
    would hand a token to a stranger. Only the driver can, and it refuses that
    web request.
-3. **The driver signs the request.** It does this the way the sign-in's kind
+3. **Nothing reaches an address outside the public internet.** The
+   airlock approves a name, not where it resolves, and a public name can
+   resolve to a router's admin page, a tailnet host or a cloud's metadata
+   address, or to a range no public site is reached at. So for every
+   connection (the request, a sign-in's token fetch, each redirect) the
+   driver resolves the name itself, connects only to an address for which
+   `isNotPublicAddress` is false, and runs TLS against the name, not the
+   address. When there is none, nothing is sent: the request answers
+   `NothingRan`, a token fetch makes it `NothingRan` too, and a redirect is
+   answered `notPublicAddress`. A name with several addresses tries
+   each 250 ms after the one before, and the first to connect wins. When
+   the request itself can't connect within ten seconds (the name doesn't
+   resolve, no address answers, or TLS fails or stalls), nothing of it was
+   sent either, so it answers `NothingRan`, which the airlock may try
+   again. A redirect that can't connect stops partway instead, since the
+   request before it was sent.
+4. **The driver signs the request.** It does this the way the sign-in's kind
    says, and keeps any token until five minutes before it expires. Concurrent
    web requests share a single fetch.
-4. **It reads what the destination made.** That becomes
+5. **It reads what the destination made.** That becomes
    `SuccessfulResponse.created`: the field the sign-in names, taken from a
    2xx JSON reply.
 
-5. **It says why a destination refused.** A failure moves a piece of
+6. **It says why a destination refused.** A failure moves a piece of
    information of its own: why. A `400`'s body names the problem, and a
    refused token's names the cause (`AADSTS7000215` is a wrong secret).
    The logbook keeps what it's given for good, so it gets **a word, not the
@@ -58,12 +74,12 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    can carry a token however it is encoded. A successful reply gets one
    line: method, site, sign-in, status and created id. A token service's
    200 is never logged, since that body is the token.
-6. **It keeps a body only when asked.** `ProposedRequest.keep` says `none`, `text`
+7. **It keeps a body only when asked.** `ProposedRequest.keep` says `none`, `text`
    or `bytes`, and only a 2xx body is kept. A body over `maxBodyBytes`
    (16 MiB unless the program sets it) is never read past the limit, and
    asking to keep one is `StoppedPartway`, as is asking for text that isn't
    UTF-8.
-7. **It follows a redirect only as the grant says.** The airlock grants each
+8. **It follows a redirect only as the grant says.** The airlock grants each
    request a `RedirectRule`, and the driver follows a hop only when
    `RedirectRule.decide` says to. Only a GET's redirect is ever followed,
    since a GET changes nothing.
@@ -71,10 +87,16 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
      site's path prefix, each with no query, carrying the sign-in. Such a
      hop must also stay where the sign-in reaches: one of its `origins`,
      and under its `pathPrefixes` there.
-   - `RedirectsTo` follows exactly one hop, to one named https site, with
+   - `RedirectsTo` follows exactly one hop, to one of a set of named
+     https sites (such as a team site and a OneDrive), with
      no sign-in. That is a signed download address, such as Microsoft
      Graph's file content, whose query carries its own permission. The
      sign-in need not list that site, since its secret never goes there.
+   - `RedirectsToAnyPublicSite` follows up to five hops to any http or
+     https site at a public address, never with a sign-in, for a
+     grant to any address. A remote site picks each hop, and like every
+     connection (step 3) a hop never reaches an address that isn't public: it is
+     answered `notPublicAddress` before any byte is sent.
    - `FollowsNoRedirect` follows none.
 
    Every hop followed is in `WebResponse.redirects` as its site alone. A
@@ -122,9 +144,10 @@ to, each https, since the secret travels there. A `Credential` comes only
 from its file, through `Credential.parse`, and its sites and pins can't
 be changed once read. The driver connects to every site directly, never
 through a proxy that `http_proxy` or `https_proxy` names; a deployment
-that needs a proxy passes its own `HttpCall`. Every kind also takes two
-optional reply fields, each a path of keys such as `error.code`
-or `messages.0.id` (a number indexes a list): `created`, naming what a 2xx
+that needs a proxy passes its own `HttpCall`, which must still refuse an
+address that isn't public (a proxy resolves names itself, so it has to
+do the check). Every kind also takes two optional reply fields, each a
+path of keys such as `error.code` or `messages.0.id` (a number indexes a list): `created`, naming what a 2xx
 reply made, and `refusedBecause`, naming why a non-2xx reply refused. Either
 reads text, or a whole number as its digits.
 
@@ -187,7 +210,7 @@ unanswered, and no web request is made. The caller is a `UserId`, which
 can't be `nobody` or the overflow uid 65534, so the service won't start
 configured for one. A caller writes one request per connection and closes
 its side. The service answers one line and closes. Both are the vocabularies' own JSON
-(`encodeGrantedRequest`, `encodeOutcome` with `encodeWebResponse`), shared
+(`encodeGrantedRequest`, `Outcome.toJson` with `encodeWebResponse`), shared
 with the airlock, so neither side keeps a codec of its own. A request
 with no `redirects` rule, or one whose rule doesn't cover it, is
 `nothingRan`:

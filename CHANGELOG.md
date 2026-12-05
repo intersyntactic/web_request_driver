@@ -2,7 +2,35 @@
 
 ## 0.17.0
 
-On is_web_request_vocabulary 0.2.0.
+On is_web_request_vocabulary 0.5.0, is_web_address_vocabulary 0.2.0 and
+is_outcome_vocabulary 0.2.0. Origins compare as sites: a grant to
+`https://127.0.0.1` covers a hop to `https://2130706433`, and a hop whose
+site no longer parses (a trailing-dot domain, an IPv6 zone, a non-decimal
+port) is answered `notAWebAddress`.
+
+- Nothing the driver sends reaches an address outside the public internet
+  (local networks, and the ranges no public site is reached at): not the
+  request, not a sign-in's token fetch, not a redirect. `httpCall`
+  resolves every name itself, connects only to an address for which
+  `isNotPublicAddress` is false, and runs TLS itself against the name,
+  since `dart:io` would use a connection factory's socket unencrypted.
+  With no such address nothing is sent and `NotPublicAddressRefused` is
+  thrown: the request answers `NothingRan`, and a redirect answers
+  `RedirectNotFollowedResponse` with `notPublicAddress`. An `HttpCall`
+  a deployment passes in must refuse the same way. A deployment that
+  reached a service on its own network through the driver no longer can.
+- A request that could not connect answers `NothingRan`, not
+  `StoppedPartway`: its name didn't resolve, no address answered, or TLS
+  failed or stalled past ten seconds, so not one byte of it was sent.
+  `httpCall` throws `NotConnected` for these, and with
+  `NotPublicAddressRefused` it is a case of the sealed `NothingSent`. A
+  redirect that can't connect still stops partway, since the request
+  before it was sent.
+- A name with several addresses tries each 250 ms after the one before,
+  and the first to connect wins, so an address that never answers can't
+  use up the whole timeout.
+- `RedirectsToAnyPublicSite` follows up to five hops to any http(s) site,
+  never with a sign-in.
 
 - A request carries no headers. Its body is a `RequestBody` whose typed
   `ContentType` is the only header of the caller's that is sent, so the
@@ -10,9 +38,9 @@ On is_web_request_vocabulary 0.2.0.
 - Redirects follow the grant's `RedirectRule`: `RedirectsStayUnder` (up
   to three hops under one site's path prefix, no query, with the sign-in,
   and within the sign-in's own origins and pins), `RedirectsTo` (one hop
-  to one named https site, without the sign-in, as a signed download
-  needs) or `FollowsNoRedirect`. A sign-in no longer has to list a site
-  its secret is not sent to.
+  to any of a set of named https sites, without the sign-in, as a
+  signed download needs) or `FollowsNoRedirect`. A sign-in no longer has
+  to list a site its secret is not sent to.
 - An answer from a host fetched without the sign-in is read for nothing:
   no `created`, no `refusedBecause`, and its body is not logged, since its
   error can repeat the signed address it was sent.
