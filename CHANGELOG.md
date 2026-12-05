@@ -32,6 +32,10 @@ port) is answered `notAWebAddress`.
 - A name with several addresses tries each 250 ms after the one before,
   and the first to connect wins, so an address that never answers can't
   use up the whole timeout.
+- A site that accepts a connection and never finishes TLS no longer keeps
+  it open: the driver closes it when it gives up. `httpCall` now owns each
+  connection as a `RawSocket` and wraps it as a `Socket` itself, since
+  `dart:io` can't close a socket mid-handshake.
 - `RedirectsToAnyPublicSite` follows up to five hops to any http(s) site,
   never with a sign-in.
 
