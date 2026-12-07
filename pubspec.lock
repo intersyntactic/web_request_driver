@@ -165,10 +165,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_sign_in_vocabulary
-      sha256: dfffa15f57f7fb076e89aca0d27e33def3b2786efa730ee0c6cbca5473aefb15
+      sha256: "8506316d3a2356cf451f6f2bfaeca94ce1b634243783f5de0a43e7d5a29e0ca9"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.1.4"
   is_unix_socket_user_check:
     dependency: "direct main"
     description:

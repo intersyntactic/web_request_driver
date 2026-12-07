@@ -8,6 +8,9 @@ is_outcome_vocabulary 0.2.0. Origins compare as sites: a grant to
 site no longer parses (a trailing-dot domain, an IPv6 zone, a non-decimal
 port) is answered `notAWebAddress`.
 
+- is_sign_in_vocabulary ^0.1.4, whose `decodeSignIn` no longer repeats a
+  refused value. The driver never called it: a request's sign-in is parsed
+  by is_web_request_vocabulary, which never repeated one either.
 - Nothing the driver sends reaches an address outside the public internet
   (local networks, and the ranges no public site is reached at): not the
   request, not a sign-in's token fetch, not a redirect. `httpCall`
