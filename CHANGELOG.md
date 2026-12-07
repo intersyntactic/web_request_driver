@@ -8,6 +8,23 @@ is_outcome_vocabulary 0.2.0. Origins compare as sites: a grant to
 site no longer parses (a trailing-dot domain, an IPv6 zone, a non-decimal
 port) is answered `notAWebAddress`.
 
+- With `DRIVER_NAME=web-driver`, the service takes what the airlock
+  allows the web driver from the logbook, through is_driver_unit_take_loop
+  ^0.2.0 and is_airlock_api ^0.34.0, instead of serving the socket. It
+  writes the run's `driver-process-serving` entry, takes each allowed
+  fetch and each allowed set of web requests, and writes the outcome after
+  its take. Web requests go out in order and stop at the first that
+  doesn't succeed (`sendInOrder`). A reply allowed to the web driver is not
+  taken yet. An earlier process's unfinished take is recorded as one that
+  may have run. Set but empty or naming another driver, set with
+  `INVOCATION_ID` missing or malformed, or set beside the socket's
+  variables, the service exits 78. With `DRIVER_NAME` unset, it serves the
+  socket as before.
+- `WebRequestSender` carries out a granted request under the sign-ins, for
+  both the socket and the take loop; `WebRequestDriver` serves the socket
+  with one.
+- The service watches for SIGTERM and SIGINT before anything else, so a
+  stop during start-up closes cleanly rather than killing the process.
 - is_sign_in_vocabulary ^0.1.4, whose `decodeSignIn` no longer repeats a
   refused value. The driver never called it: a request's sign-in is parsed
   by is_web_request_vocabulary, which never repeated one either.

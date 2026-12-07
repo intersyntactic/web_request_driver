@@ -499,7 +499,6 @@ final class _TokenRefused implements Exception {
   String toString() => why;
 }
 
-
 /// [log], unable to throw: a line that can't be written must not change
 /// what a caller is answered, nor end the driver.
 void Function(String line) neverThrowing(void Function(String line) log) =>

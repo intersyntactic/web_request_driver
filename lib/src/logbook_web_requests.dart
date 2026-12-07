@@ -1,0 +1,262 @@
+import 'dart:convert';
+
+import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart';
+import 'package:is_driver_version_check/is_driver_version_check.dart'
+    show TakeBody, TakeNonce;
+import 'package:is_logbook_client/is_logbook_client.dart';
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
+    show UserId;
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
+
+/// A web action the airlock allowed the web driver, as its decision entry
+/// holds it: exactly the granted requests, each bound to its redirect rule,
+/// never the proposal's.
+sealed class WebActionToTake {
+  const WebActionToTake(this.proposed);
+
+  /// The proposal the decision answers, which the outcome names.
+  final EntryId proposed;
+
+  /// Sends this action's requests through [web].
+  Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web);
+
+  /// [entry] read as a web action allowed to the web driver. Null when it
+  /// is not a decision, is a deny, or is an allow to another driver, all of
+  /// which are ordinary; also null, with why given to [log], when it is a
+  /// decision that can't be read, or a reply. A reply's outcome names what
+  /// each message posted, which only its endpoint's writer can read from a
+  /// response, and the driver holds no writer, so a reply is never taken:
+  /// the airlock ends it at its valid-until.
+  static WebActionToTake? read(
+    Entry entry, {
+    required void Function(String line) log,
+  }) {
+    if (entry.kind != Kind.airlockDecisionOnAction) return null;
+    final ReadForDriver decided;
+    try {
+      decided = AirlockDecisionOnAction.readForDriver(
+        entry.body,
+        WebDriver.web,
+      );
+    } on FormatException catch (e) {
+      log('decision ${entry.id.hex}: unreadable: ${e.message}');
+      return null;
+    }
+    switch (decided) {
+      case NotForThisDriver():
+        return null;
+      case ForThisDriver(:final entry, :final allow):
+        switch (allow) {
+          case AllowedFetch(:final granted):
+            return FetchToTake(entry.proposed, granted.request);
+          case AllowedWebRequests(:final granted):
+            return WebRequestsToTake(entry.proposed, [
+              for (final r in granted.requests) r.request,
+            ]);
+          case AllowedReply():
+            log(
+              'decision ${entry.proposed.hex}: a reply, not taken: the web '
+              'driver can\'t read what a reply posted',
+            );
+            return null;
+          case AllowedRead() ||
+              AllowedReadBytes() ||
+              AllowedWrite() ||
+              AllowedStart() ||
+              AllowedModelCall():
+            log(
+              'decision ${entry.proposed.hex}: an allow to the web driver '
+              'that is not a web action',
+            );
+            return null;
+        }
+    }
+  }
+}
+
+/// A fetch: one GET.
+final class FetchToTake extends WebActionToTake {
+  const FetchToTake(super.proposed, this.request);
+
+  final GrantedRequest request;
+
+  @override
+  Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web) async =>
+      _mapped(await web.carryOutWebRequest(request), Fetched.new);
+}
+
+/// Requests that change something, sent in order ([sendInOrder]).
+final class WebRequestsToTake extends WebActionToTake {
+  WebRequestsToTake(super.proposed, List<GrantedRequest> requests)
+    : requests = List.unmodifiable(requests);
+
+  final List<GrantedRequest> requests;
+
+  @override
+  Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web) async =>
+      _mapped(await sendInOrder(web, requests), SentInOrder.new);
+}
+
+/// What a [WebActionToTake] gave back, written by its own program's codec.
+sealed class WebOutput {
+  const WebOutput();
+
+  /// As the outcome entry holds it.
+  Object? toJson();
+}
+
+/// A fetch's one response, as `fetch` writes it.
+final class Fetched extends WebOutput {
+  const Fetched(this.response);
+
+  final WebResponse response;
+
+  @override
+  Object? toJson() => encodeWebResponse(response);
+}
+
+/// Each response, in order, as `make-web-requests` writes them.
+final class SentInOrder extends WebOutput {
+  SentInOrder(List<WebResponse> responses)
+    : responses = List.unmodifiable(responses);
+
+  final List<WebResponse> responses;
+
+  @override
+  Object? toJson() => [for (final r in responses) encodeWebResponse(r)];
+}
+
+Outcome<B> _mapped<A, B>(Outcome<A> outcome, B Function(A output) to) =>
+    switch (outcome) {
+      Ran(:final output) => Ran(to(output)),
+      NothingRan() => outcome,
+      StoppedPartway(:final why, :final done) => StoppedPartway(
+        why: why,
+        done: done == null ? null : to(done),
+      ),
+    };
+
+/// Exactly [requests], in order, through [web], stopping at the first that
+/// doesn't succeed: [NothingRan] when the first sent nothing, and otherwise
+/// [StoppedPartway] with every response so far, the one it stopped at
+/// included when there was one. A 3xx not followed, a 4xx and a 5xx all
+/// stop it, since what comes after may depend on it.
+Future<Outcome<List<WebResponse>>> sendInOrder(
+  CarriesOutWebRequests web,
+  List<GrantedRequest> requests,
+) async {
+  final responses = <WebResponse>[];
+  for (final request in requests) {
+    final at = 'request ${responses.length + 1} of ${requests.length}';
+    switch (await web.carryOutWebRequest(request)) {
+      case NothingRan(:final why) when responses.isEmpty:
+        return NothingRan('$at: $why');
+      case NothingRan(:final why):
+        return StoppedPartway(why: '$at: $why', done: responses);
+      case StoppedPartway(:final why, done: null):
+        return StoppedPartway(
+          why: '$at went out with no response: $why',
+          done: responses,
+        );
+      case StoppedPartway(:final why, done: final response?):
+        return StoppedPartway(why: '$at: $why', done: [...responses, response]);
+      case Ran(output: final SuccessfulResponse response):
+        responses.add(response);
+      case Ran(output: final UnsuccessfulResponse response):
+        return StoppedPartway(
+          why: '$at: ${response.status} ${response.refusedBecause ?? ''}'
+              .trimRight(),
+          done: [...responses, response],
+        );
+      case Ran(output: final RedirectNotFollowedResponse response):
+        return StoppedPartway(
+          why: '$at: ${response.status} not followed',
+          done: [...responses, response],
+        );
+    }
+  }
+  return Ran(responses);
+}
+
+/// The decision, take, serving and outcome entries of one web driver
+/// process: [run] of the web driver's one unit, running as [user].
+final class WebRequestTakeEntries
+    implements ReadsAndWritesTakeEntries<WebActionToTake, WebOutput> {
+  /// [log] gets why a decision couldn't be read, or wasn't taken.
+  WebRequestTakeEntries(UnitRun run, this.user, this._log)
+    : _serving = OtherDriverProcessServing.of(
+        WebDriver.web.name,
+        run,
+      )!; // the web driver is no program driver
+
+  final OtherDriverProcessServing _serving;
+
+  /// The user this process runs as, which every take names.
+  final UserId user;
+
+  final void Function(String line) _log;
+
+  @override
+  EntryToWrite get serving =>
+      (kind: Kind.driverProcessServing, body: _serving.toEntryBody());
+
+  @override
+  Set<Kind> get kinds => {
+    Kind.airlockDecisionOnAction,
+    Kind.take,
+    Kind.outcomeOfProposedAction,
+  };
+
+  @override
+  WebActionToTake? allowed(Entry entry) =>
+      WebActionToTake.read(entry, log: _log);
+
+  /// Never: a GET is not assumed safe to send twice, so an earlier
+  /// process's unfinished take is recorded as one that may have run.
+  @override
+  bool onlyReads(WebActionToTake action) => false;
+
+  @override
+  EntryToWrite take(TakeNonce nonce) =>
+      (kind: Kind.take, body: TakeBody(user, nonce).encode());
+
+  @override
+  ({bool byThisUnit, TakeNonce nonce})? readTake(Entry entry) {
+    if (entry.kind != Kind.take) return null;
+    final take = TakeBody.parse(entry.body);
+    if (take == null) return null;
+    return (byThisUnit: take.user == user, nonce: take.nonce);
+  }
+
+  @override
+  EntryToWrite outcome(WebActionToTake action, Outcome<WebOutput> outcome) => (
+    kind: Kind.outcomeOfProposedAction,
+    body: utf8.encode(
+      jsonEncode(
+        outcomeOfProposedActionToJson(
+          action.proposed,
+          outcome.toJson((output) => output.toJson()),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The take loop that carries out every web action the airlock allows the
+/// web driver, through [web].
+DriverUnitTakeLoop<WebActionToTake, WebOutput> takeLoopOfAllowedWebActions({
+  required WebRequestTakeEntries entries,
+  required SubscribesToEntries subscribe,
+  required WritesEntry write,
+  required CarriesOutWebRequests web,
+  void Function(TakeLoopProblem problem) onProblem = writeProblemToStderr,
+}) => DriverUnitTakeLoop(
+  entries: entries,
+  subscribe: subscribe,
+  write: write,
+  perform: (action) => action.carryOut(web),
+  onProblem: onProblem,
+);

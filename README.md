@@ -237,3 +237,34 @@ holds its own client of the socket, written over the same vocabularies,
 so it depends on nothing in this package. Each
 sign-in is its own file, so a sign-in that needs a wall of its own can run
 as a second instance of this service with only that file.
+
+## Taking from the logbook
+
+When `DRIVER_NAME` is set, the service serves no socket. It runs as the
+one unit of the driver it names, which must be `web-driver`, and takes
+what the airlock allows that driver from the logbook:
+
+```
+DRIVER_NAME=web-driver \
+  LOGBOOK_READ_SOCKET=/run/intersyntactic-logbook-read/logbook.sock \
+  LOGBOOK_WRITE_SOCKET=/run/intersyntactic-logbook/logbook.sock \
+  dart run is_web_request_driver:service      # INVOCATION_ID and CREDENTIALS_DIRECTORY from systemd
+```
+
+Only an unset `DRIVER_NAME` serves the socket. Set but empty or naming
+another driver, set with `INVOCATION_ID` missing or not a run id, or set
+beside `WEB_REQUEST_DRIVER_SOCKET` or `WEB_REQUEST_DRIVER_CALLER`, the
+service exits 78 and never falls back to the socket.
+
+It writes a `driver-process-serving` entry for the run, then, through
+is_driver_unit_take_loop, takes each allow addressed to `web-driver` and
+writes its outcome after the take. A fetch is one GET. Web requests go out
+in order and stop at the first that doesn't succeed: nothing ran when the
+first sent nothing, and otherwise the outcome stops partway with every
+response so far. Each request is the one the decision holds, bound to its
+granted redirect rule, never the proposal's. A reply addressed to
+`web-driver` is not taken yet, since what each message posted is read by
+its endpoint's writer, which the driver doesn't hold; the airlock ends it
+at its valid-until. An earlier process's take left without an outcome is
+recorded as one that may have run: a GET is not assumed safe to send twice.
+On SIGTERM it waits for the requests already going out and their outcomes.
