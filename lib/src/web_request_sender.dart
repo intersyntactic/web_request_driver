@@ -159,7 +159,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
             return Ran(
               RedirectNotFollowedResponse(
                 redirectedBy,
-                RedirectNotFollowed(WhyNotFollowed.notPublicAddress, to: at),
+                HopRefused(WhyHopRefused.notPublicAddress, to: at),
                 redirects: redirects.sublist(0, redirects.length - 1),
               ),
             );
@@ -184,6 +184,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
         case SuccessfulStatus():
           return _successful(
             request,
+            granted.keeps,
             at,
             status,
             r.body,
@@ -200,7 +201,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
           );
         case RedirectStatus():
           final decision = switch (r.location) {
-            null => const RedirectNotFollowed(WhyNotFollowed.noLocation),
+            null => const NoHop(WhyNoHop.noLocation),
             final location => _decide(
               granted,
               credential,
@@ -246,22 +247,24 @@ final class WebRequestSender implements CarriesOutWebRequests {
         when credential != null) {
       final site = fetch.site;
       if (!credential.origins.contains(site)) {
-        return RedirectNotFollowed(WhyNotFollowed.signInNotForOrigin, to: site);
+        return HopRefused(WhyHopRefused.signInNotForOrigin, to: site);
       }
       final path = WebPath.parse(fetch.uri.path);
       if (path == null || !credential.reaches(site, path)) {
-        return RedirectNotFollowed(WhyNotFollowed.outsideSignInPins, to: site);
+        return HopRefused(WhyHopRefused.outsideSignInPins, to: site);
       }
     }
     return decision;
   }
 
-  /// A 2xx from [at]: its created id, and its body as [request] asked. A
-  /// body that can't be kept still leaves the status and created id, since
-  /// those are what was done. A host fetched [withoutSignIn] is not the one
-  /// the sign-in's `created` field describes, so none is read from it.
+  /// A 2xx from [at]: its created id, and its body as [request] asked and
+  /// [keeps] lets through. A body that can't be kept still leaves the
+  /// status and created id, since those are what was done. A host fetched
+  /// [withoutSignIn] is not the one the sign-in's `created` field
+  /// describes, so none is read from it.
   Outcome<WebResponse> _successful(
     ProposedRequest request,
+    ResponseBodyRule keeps,
     Origin at,
     SuccessfulStatus status,
     Uint8List? bytes,
@@ -292,7 +295,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
       body: body,
       redirects: redirects,
     );
-    return switch (_keep(request.keep, bytes)) {
+    return switch (_keep(request.keep, keeps, bytes)) {
       Ran(output: final kept) => Ran(response(kept)),
       NothingRan(:final why) || StoppedPartway(:final why) => StoppedPartway(
         why: '$at: $why',
@@ -338,18 +341,22 @@ final class WebRequestSender implements CarriesOutWebRequests {
     );
   }
 
-  /// What of [bytes] to keep, as [keep] asks; [bytes] is null when the body
-  /// ran past [maxBodyBytes].
-  Outcome<ResponseBody> _keep(BodyToKeep keep, Uint8List? bytes) =>
-      switch ((keep, bytes)) {
-        (BodyToKeep.none, _) => const Ran(NoBody()),
-        (_, null) => StoppedPartway(
-          why: 'body over $maxBodyBytes bytes',
-          done: null,
-        ),
-        (BodyToKeep.text, final kept?) => _utf8(kept),
-        (BodyToKeep.bytes, final kept?) => Ran(BytesBody(kept)),
-      };
+  /// What of [bytes] to keep, as [keep] asks and [keeps] lets through;
+  /// [bytes] is null when the body ran past [maxBodyBytes].
+  Outcome<ResponseBody> _keep(
+    BodyToKeep keep,
+    ResponseBodyRule keeps,
+    Uint8List? bytes,
+  ) => switch ((keep, keeps, bytes)) {
+    (BodyToKeep.none, _, _) => const Ran(NoBody()),
+    (_, _, null) => StoppedPartway(
+      why: 'body over $maxBodyBytes bytes',
+      done: null,
+    ),
+    (_, final KeepsJsonFields rule, final kept?) => Ran(rule.keepFrom(kept)),
+    (BodyToKeep.text, KeepsWholeBody(), final kept?) => _utf8(kept),
+    (BodyToKeep.bytes, KeepsWholeBody(), final kept?) => Ran(BytesBody(kept)),
+  };
 
   /// [bytes] as text; `utf8.decode` drops a leading byte order mark, so it
   /// is put back to keep the exact text.

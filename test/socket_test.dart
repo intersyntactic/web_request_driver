@@ -178,6 +178,7 @@ void main() {
     'method': 'get',
     'path': '',
     'redirects': {'rule': 'none'},
+    'keeps': {'rule': 'wholeBody'},
     ...change,
   };
 
@@ -214,6 +215,15 @@ void main() {
     final answer = await raw(jsonEncode(wire()..remove('redirects')));
     expect(answer, startsWith(nothingRan));
     expect(answer, contains('redirects: missing'));
+    expect(sent, isEmpty);
+  });
+
+  // A grant with no body rule is refused rather than read as keeping all.
+  test('refuses a request carrying no body rule', () async {
+    await start();
+    final answer = await raw(jsonEncode(wire()..remove('keeps')));
+    expect(answer, startsWith(nothingRan));
+    expect(answer, contains('keeps: missing'));
     expect(sent, isEmpty);
   });
 
@@ -282,7 +292,7 @@ void main() {
     final answer = await rawBytes([
       ...utf8.encode(
         '{"origin":"https://api.example","method":"post","path":"",'
-        '"redirects":{"rule":"none"},'
+        '"redirects":{"rule":"none"},"keeps":{"rule":"wholeBody"},'
         '"body":{"contentType":"text/plain","text":"',
       ),
       0xff,
