@@ -8,4 +8,5 @@ export 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
 
 export 'src/credential.dart'
     show BearerToken, ClientCredentials, Credential, ReplyField;
-export 'src/web_request_driver.dart';
+export 'src/web_request_driver.dart' hide MethodOnTheWire;
+export 'src/web_request_sender.dart' show WebRequestSender;
