@@ -167,13 +167,23 @@ Future<void> _stopSignal() {
 }
 
 int _ownUid() =>
-    int.tryParse(Process.runSync('id', ['-u']).stdout.toString().trim()) ??
+    int.tryParse(_id(['-u']).stdout.toString().trim()) ??
     _fail('id -u gave no uid');
 
 int? _uidOf(String user) {
   if (int.tryParse(user) case final uid?) return uid;
-  final r = Process.runSync('id', ['-u', user]);
+  final r = _id(['-u', user]);
   return r.exitCode == 0 ? int.tryParse(r.stdout.toString().trim()) : null;
+}
+
+/// `id` with [arguments]; one that can't run is a misconfigured host, so
+/// the service stops rather than restarting.
+ProcessResult _id(List<String> arguments) {
+  try {
+    return Process.runSync('id', arguments);
+  } on ProcessException catch (e) {
+    _fail('id could not run: ${e.message}');
+  }
 }
 
 Never _fail(String why) {

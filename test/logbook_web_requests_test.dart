@@ -307,8 +307,7 @@ void main() {
       );
     });
 
-    test('an earlier process\'s unfinished take is recorded as may have '
-        'run', () {
+    test('a may-have-run stop with nothing done reads back as one', () {
       final requests = WebRequestsToTake(EntryId.parse('d3' * 32)!, const []);
       final entry = entries.outcome(
         requests,

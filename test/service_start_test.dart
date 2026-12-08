@@ -86,6 +86,13 @@ void main() {
     }, 'LOGBOOK_WRITE_SOCKET is not set');
   });
 
+  refuses('as web-driver, with no id command to find its own uid', {
+    'DRIVER_NAME': 'web-driver',
+    'INVOCATION_ID': run,
+    ...sockets,
+    'PATH': '/nonexistent',
+  }, 'id could not run');
+
   refuses(
     'with DRIVER_NAME unset, it serves the socket, which needs its own '
         'variables',
