@@ -4,7 +4,8 @@
 
 On is_web_request_vocabulary 0.7.0, is_outcome_vocabulary 0.3.0
 (checked_json 0.6.0), is_web_address_vocabulary 0.3.0, is_airlock_api
-0.36.0, is_driver_unit_take_loop 0.3.0 and is_logbook_client 0.12.0. A
+0.37.0, is_logbook_format 0.5.2, is_driver_unit_take_loop 0.3.0 and
+is_logbook_client 0.12.0. A
 0.17 driver and a 0.7 grant refuse each other, so this driver goes live
 with the airlock that writes 0.7 grants.
 
