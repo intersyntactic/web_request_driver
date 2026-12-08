@@ -35,7 +35,10 @@ port) is answered `notAWebAddress`.
 - A site that accepts a connection and never finishes TLS no longer keeps
   it open: the driver closes it when it gives up. `httpCall` now owns each
   connection as a `RawSocket` and wraps it as a `Socket` itself, since
-  `dart:io` can't close a socket mid-handshake.
+  `dart:io` can't close a socket mid-handshake. A site that finishes TLS
+  and then stops reading an upload no longer keeps the connection either.
+- A site that drops the connection during TLS is answered `NothingRan`,
+  not `StoppedPartway`: no byte of the request had gone.
 - `RedirectsToAnyPublicSite` follows up to five hops to any http(s) site,
   never with a sign-in.
 

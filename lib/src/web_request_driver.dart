@@ -890,29 +890,33 @@ Future<ConnectionTask<Socket>> _connectToPublicAddress(
     for (final task in attempts) {
       task.cancel();
     }
-    handshaking?.close().ignore();
+    // Ends the handshake as a HandshakeException, after which `dart:io`
+    // closes the connection. Closing it here instead would leave the
+    // handshake's future waiting for good.
+    handshaking?.shutdown(SocketDirection.receive);
   }
 
   Future<Socket> secured() async {
-    final raw = handshaking = await won.future;
+    final raw = await won.future;
     for (final task in attempts) {
       if (!identical(task, winner)) task.cancel();
     }
-    if (!url.isScheme('https')) {
-      handshaking = null;
-      return SocketOverRawSocket(raw);
-    }
+    if (!url.isScheme('https')) return SocketOverRawSocket.plain(raw);
+    handshaking = raw;
     try {
       final secure = await RawSecureSocket.secure(
         raw,
         host: host,
         context: trusted,
       );
-      handshaking = null;
-      return SocketOverRawSocket(secure);
+      return SocketOverRawSocket.secure(secure, connection: raw);
     } on TlsException catch (e) {
-      raw.close().ignore();
       throw NotConnected(host, 'TLS: ${e.message}');
+    } on SocketException catch (e) {
+      // The site dropped the connection mid-handshake: still nothing sent.
+      throw NotConnected(host, 'TLS: ${e.message}');
+    } finally {
+      handshaking = null;
     }
   }
 

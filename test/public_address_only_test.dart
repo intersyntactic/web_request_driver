@@ -307,11 +307,11 @@ void main() {
       final driverClosed = Completer<void>();
       tarpit.listen((socket) {
         held.add(socket);
-        socket.listen(
-          (_) {},
-          onDone: driverClosed.complete,
-          onError: (_) => driverClosed.complete(),
-        );
+        void closed() {
+          if (!driverClosed.isCompleted) driverClosed.complete();
+        }
+
+        socket.listen((_) {}, onDone: closed, onError: (_) => closed());
       });
       addTearDown(() async {
         for (final socket in held) {
@@ -365,8 +365,88 @@ void main() {
       expect(r.status, 200);
       expect(r.body, utf8.encode(large));
     });
+
+    // TLS holds back closing the connection while it still has bytes to
+    // send, so a site that stops reading an upload would keep it.
+    test('closes the connection when the site stops reading', () async {
+      final stalled = await RawSecureServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain(certificates.leafCertificate)
+          ..usePrivateKey(certificates.leafKey),
+      );
+      final held = <RawSecureSocket>[];
+      stalled.listen((socket) => held.add(socket..readEventsEnabled = false));
+      addTearDown(() async {
+        for (final socket in held) {
+          socket.close().ignore();
+        }
+        await stalled.close();
+      });
+      final before = _openDescriptors();
+      await expectLater(
+        httpCall(
+          OutgoingChange(
+            ChangingMethod.post,
+            Uri.parse('https://good.test:${stalled.port}/'),
+            body: RequestBody('x' * (32 << 20), ContentType.json),
+          ),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isNotPublic: (_) => false,
+          trusted: trusted,
+          quiet: const Duration(seconds: 1),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(held, hasLength(1));
+      // The stalled site runs in this process, so its end stays counted.
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (_openDescriptors() > before + held.length) {
+        if (DateTime.now().isAfter(deadline)) fail('connection still open');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+
+    test('says nothing was sent when the site resets during TLS', () async {
+      final resetting = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      resetting.listen((socket) {
+        socket
+          ..setRawOption(
+            RawSocketOption(
+              RawSocketOption.levelSocket,
+              _soLinger,
+              // struct linger: on, for zero seconds.
+              Uint8List(8)..[0] = 1,
+            ),
+          )
+          ..destroy();
+      });
+      addTearDown(resetting.close);
+      await expectLater(
+        httpCall(
+          OutgoingGet(Uri.parse('https://good.test:${resetting.port}/')),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isNotPublic: (_) => false,
+          trusted: trusted,
+          quiet: const Duration(seconds: 1),
+        ),
+        throwsA(isA<NotConnected>()),
+      );
+    });
   });
 }
+
+/// The descriptors this process has open.
+int _openDescriptors() => Directory('/dev/fd').listSync().length;
+
+/// `SO_LINGER`, which with a zero timeout makes a close send a reset.
+final _soLinger = Platform.isMacOS ? 0x80 : 13;
 
 /// A [NotConnected] whose reason starts with [why].
 Matcher notConnectedBy(String why) =>

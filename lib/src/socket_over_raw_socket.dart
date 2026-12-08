@@ -14,7 +14,19 @@ import 'dart:typed_data';
 /// less than it was given. The connection closes once both directions have
 /// ended, or at once on [destroy].
 final class SocketOverRawSocket extends Stream<Uint8List> implements Socket {
-  SocketOverRawSocket(this._raw) {
+  /// Plain bytes straight over [connection].
+  SocketOverRawSocket.plain(RawSocket connection)
+    : this._(connection, connection);
+
+  /// Bytes through [secure], which runs TLS over [connection]. [destroy]
+  /// closes [connection] itself: TLS holds back closing it while it has
+  /// bytes the other side isn't reading.
+  SocketOverRawSocket.secure(
+    RawSecureSocket secure, {
+    required RawSocket connection,
+  }) : this._(secure, connection);
+
+  SocketOverRawSocket._(this._raw, this._connection) {
     _raw
       ..readEventsEnabled = false
       ..writeEventsEnabled = false;
@@ -26,7 +38,11 @@ final class SocketOverRawSocket extends Stream<Uint8List> implements Socket {
     );
   }
 
+  /// What the bytes go through.
   final RawSocket _raw;
+
+  /// The connection under [_raw], the same socket when there is no TLS.
+  final RawSocket _connection;
   var _readEnded = false;
   var _writeEnded = false;
   var _rawClosed = false;
@@ -35,7 +51,7 @@ final class SocketOverRawSocket extends Stream<Uint8List> implements Socket {
     onListen: _readWhileWanted,
     onPause: _readWhileWanted,
     onResume: _readWhileWanted,
-    onCancel: _readWhileWanted,
+    onCancel: _stopReading,
   );
 
   late final _writer = _RawSocketWriter(_raw, onClosed: _endWriting);
@@ -46,10 +62,19 @@ final class SocketOverRawSocket extends Stream<Uint8List> implements Socket {
     _raw.readEventsEnabled = _incoming.hasListener && !_incoming.isPaused;
   }
 
+  /// The listener has gone, so no read-closed event would ever arrive to
+  /// end reading: end it here, as `dart:io`'s own [Socket] does.
+  void _stopReading() {
+    if (!_rawClosed && !_readEnded) _raw.shutdown(SocketDirection.receive);
+    _endReading();
+  }
+
   void _onEvent(RawSocketEvent event) {
     switch (event) {
       case RawSocketEvent.read:
-        if (_raw.read() case final bytes?) _incoming.add(bytes);
+        if (_raw.read() case final bytes? when !_incoming.isClosed) {
+          _incoming.add(bytes);
+        }
       case RawSocketEvent.write:
         _writer.writable();
       case RawSocketEvent.readClosed:
@@ -94,6 +119,7 @@ final class SocketOverRawSocket extends Stream<Uint8List> implements Socket {
   @override
   void destroy() {
     _closeRaw();
+    _connection.close().ignore();
     _writer.fail(const SocketException.closed());
     _endReading();
   }
@@ -196,9 +222,9 @@ final class _RawSocketWriter implements StreamConsumer<List<int>> {
 
   @override
   Future<void> close() async {
-    if (_failure case final failure?) throw failure;
-    _raw.shutdown(SocketDirection.send);
+    if (_failure == null) _raw.shutdown(SocketDirection.send);
     onClosed();
+    if (_failure case final failure?) throw failure;
   }
 
   Future<void> _write(List<int> chunk) {
