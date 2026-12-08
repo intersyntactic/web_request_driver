@@ -13,6 +13,10 @@ import 'dart:typed_data';
 /// listens and isn't paused. Writing waits whenever the raw socket takes
 /// less than it was given. The connection closes once both directions have
 /// ended, or at once on [destroy].
+///
+/// Unlike `dart:io`'s own, [close] and [done] complete when sending has
+/// ended, not when the connection has closed, and after [destroy] [done]
+/// may never complete. `HttpClient` only ever destroys its connections.
 final class SocketOverRawSocket extends Stream<Uint8List> implements Socket {
   /// Plain bytes straight over [connection].
   SocketOverRawSocket.plain(RawSocket connection)
@@ -213,10 +217,38 @@ final class _RawSocketWriter implements StreamConsumer<List<int>> {
   Completer<void>? _written;
   SocketException? _failure;
 
+  /// The stream being written, kept so a failure ends it even while it is
+  /// between chunks.
+  StreamSubscription<List<int>>? _source;
+  Completer<void>? _sourceDone;
+
   @override
-  Future<void> addStream(Stream<List<int>> stream) async {
-    await for (final chunk in stream) {
-      await _write(chunk);
+  Future<void> addStream(Stream<List<int>> stream) {
+    if (_failure case final failure?) return Future.error(failure);
+    final done = _sourceDone = Completer<void>();
+    _source = stream.listen(
+      (chunk) {
+        _source?.pause();
+        _write(chunk).then((_) => _source?.resume(), onError: _endSource);
+      },
+      onError: _endSource,
+      onDone: _endSource,
+      cancelOnError: true,
+    );
+    return done.future;
+  }
+
+  void _endSource([Object? error, StackTrace? stack]) {
+    final source = _source;
+    final done = _sourceDone;
+    _source = null;
+    _sourceDone = null;
+    source?.cancel().ignore();
+    if (done == null || done.isCompleted) return;
+    if (error == null) {
+      done.complete();
+    } else {
+      done.completeError(error, stack);
     }
   }
 
@@ -231,7 +263,12 @@ final class _RawSocketWriter implements StreamConsumer<List<int>> {
     if (_failure case final failure?) return Future.error(failure);
     _unwritten = chunk;
     _offset = 0;
-    if (_writeWhatFits()) return Future.value();
+    try {
+      if (_writeWhatFits()) return Future.value();
+    } on SocketException catch (e) {
+      fail(e);
+      return Future.error(e);
+    }
     return (_written = Completer<void>()).future;
   }
 
@@ -261,13 +298,14 @@ final class _RawSocketWriter implements StreamConsumer<List<int>> {
     written?.complete();
   }
 
-  /// Ends writing with [error]: the chunk being written fails, and so does
-  /// every write after.
+  /// Ends writing with [error]: the chunk being written fails, the stream
+  /// being written ends with it, and so does every write after.
   void fail(SocketException error) {
     _failure ??= error;
     _unwritten = null;
     final written = _written;
     _written = null;
     written?.completeError(error);
+    _endSource(error);
   }
 }

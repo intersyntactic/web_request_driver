@@ -442,13 +442,17 @@ void main() {
   });
 }
 
-/// How many of this process's TCP connections lead to [port] on loopback.
+/// How many of this process's TCP connections lead to [port] on loopback,
+/// where this process also listens on [port]. lsof answers the same when it
+/// sees no connection and when it sees nothing at all, so the listener has
+/// to show before a zero counts.
 Future<int> _openConnectionsTo(int port) async {
   final r = await Process.run('lsof', ['-nP', '-a', '-p', '$pid', '-iTCP']);
-  return '${r.stdout}'
-      .split('\n')
-      .where((line) => line.contains('->127.0.0.1:$port '))
-      .length;
+  final lines = '${r.stdout}'.split('\n');
+  if (!lines.any((line) => line.contains(':$port (LISTEN)'))) {
+    fail('lsof did not see this process listen on $port: ${r.stderr}');
+  }
+  return lines.where((line) => line.contains('->127.0.0.1:$port ')).length;
 }
 
 /// `SO_LINGER`, which with a zero timeout makes a close send a reset.
