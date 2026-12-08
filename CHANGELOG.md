@@ -18,7 +18,7 @@ with the airlock that writes 0.7 grants.
   the driver hands the body to `KeepsJsonFields.keepFrom` and keeps what
   it returns: a `TextBody` holding only the named fields, or a
   `BodyNotKept` (`BodyNotJson`, `BodyDoesNotFitFields`) with the status
-  and created id still answered. So a Microsoft Graph listing's
+  still answered and no created id. So a Microsoft Graph listing's
   pre-signed download links never leave the driver. A non-2xx answer is
   read as before.
 - A refused redirect is a `HopRefused(why, to: site)` or a
