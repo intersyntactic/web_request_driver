@@ -20,6 +20,9 @@ port) is answered `notAWebAddress`.
   `INVOCATION_ID` missing or malformed, or set beside the socket's
   variables, the service exits 78. With `DRIVER_NAME` unset, it serves the
   socket as before.
+- Requests are carried out by `WebRequestSender`, shared by the socket
+  and the take loop. `WebRequestDriver.maxBodyBytes` is gone; the limit
+  is the sender's.
 - `WebRequestSender` carries out a granted request under the sign-ins, for
   both the socket and the take loop; `WebRequestDriver` serves the socket
   with one.

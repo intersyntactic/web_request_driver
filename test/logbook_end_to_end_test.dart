@@ -166,8 +166,17 @@ void main() {
     expect(asked.single.method, Method.get);
     expect('${asked.single.url}', 'https://api.example/me/drive');
     expect(asked.single.headers['authorization'], 'Bearer the-secret');
-    // The secret is in no entry the driver wrote.
-    expect(utf8.decode(taken.outcome.body), isNot(contains('the-secret')));
+    // The secret is in no entry the logbook holds.
+    final secret = utf8.encode('the-secret');
+    for (final file in Directory('${dir.path}/j').listSync(recursive: true)) {
+      if (file is File) {
+        expect(
+          _contains(file.readAsBytesSync(), secret),
+          isFalse,
+          reason: file.path,
+        );
+      }
+    }
 
     // Its previous is this driver's take, which extends the decision.
     final take = (await reader.get(taken.outcome.previous!)) as GotEntry;
@@ -212,4 +221,16 @@ void main() {
       [SuccessfulResponse, UnsuccessfulResponse],
     );
   });
+}
+
+/// Whether [needle] appears anywhere in [haystack].
+bool _contains(List<int> haystack, List<int> needle) {
+  for (var i = 0; i + needle.length <= haystack.length; i++) {
+    var j = 0;
+    while (j < needle.length && haystack[i + j] == needle[j]) {
+      j++;
+    }
+    if (j == needle.length) return true;
+  }
+  return false;
 }

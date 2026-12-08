@@ -93,7 +93,7 @@ void main() {
     'WEB_REQUEST_DRIVER_SOCKET is not set',
   );
 
-  test('as web-driver, it starts taking from the logbook, and stops cleanly '
+  test('as web-driver, it says it is taking from the logbook, and exits 0 '
       'on SIGTERM', () async {
     final process = await Process.start(
       Platform.resolvedExecutable,
