@@ -635,6 +635,35 @@ void main() {
         expect(text, isNot(contains('@')));
       });
 
+      test('reads the created id only from a field the grant keeps', () async {
+        final describing = Credential.parse(
+          jsonEncode({
+            'kind': 'bearer-token',
+            'token': 't0ken',
+            'origins': ['$api'],
+            'created': 'id',
+          }),
+        );
+        final web = await startDriver(
+          {bot: describing},
+          log: log.add,
+          http: (method, url, headers, body, maxBytes) async =>
+              answer(200, '{"id":"/made/1","value":[{"id":"01"}]}'),
+        );
+        final withoutId = await ran(
+          web.carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        expect(withoutId.created, isNull);
+        expect(log.join('\n'), isNot(contains('/made/1')));
+        final naming = KeepsJsonFields(
+          JsonFieldsToKeep.of({name('id'): const KeptScalar()})!,
+        );
+        final withId = await ran(
+          web.carryOutWebRequest(get('/a', keeps: naming)),
+        );
+        expect(withId.created, CreatedId.parse('/made/1'));
+      });
+
       test('keeps only the named fields after following a redirect', () async {
         site['GET https://api.example/a'] = redirect('https://api.example/b');
         site['GET https://api.example/b'] = answer(200, listing);

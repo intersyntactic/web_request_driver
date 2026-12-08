@@ -10,6 +10,8 @@ with the airlock that writes 0.7 grants.
 
 - Both ways in apply the grant's body rule: a request over the socket,
   and an allow taken from the logbook.
+- Under `KeepsJsonFields` the created id is read from the fields kept, so
+  it comes back only when the grant names the sign-in's `created` field.
 
 - A grant says what of a 2xx body comes back. Under `KeepsWholeBody` the
   body is kept as the request asked, as before. Under `KeepsJsonFields`

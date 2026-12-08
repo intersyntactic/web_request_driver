@@ -261,7 +261,9 @@ final class WebRequestSender implements CarriesOutWebRequests {
   /// [keeps] lets through. A body that can't be kept still leaves the
   /// status and created id, since those are what was done. A host fetched
   /// [withoutSignIn] is not the one the sign-in's `created` field
-  /// describes, so none is read from it.
+  /// describes, so none is read from it. Under [KeepsJsonFields] the
+  /// created id is read from the fields kept, so it is there only when the
+  /// grant names its field.
   Outcome<WebResponse> _successful(
     ProposedRequest request,
     ResponseBodyRule keeps,
@@ -272,9 +274,18 @@ final class WebRequestSender implements CarriesOutWebRequests {
     required bool withoutSignIn,
   }) {
     final signIn = request.signIn;
-    final text = bytes == null || withoutSignIn
+    final kept = _keep(request.keep, keeps, bytes);
+    final text = withoutSignIn
         ? null
-        : utf8.decode(bytes, allowMalformed: true);
+        : switch ((keeps, kept)) {
+            (KeepsWholeBody(), _) when bytes != null => utf8.decode(
+              bytes,
+              allowMalformed: true,
+            ),
+            (KeepsWholeBody(), _) => null,
+            (KeepsJsonFields(), Ran(output: TextBody(:final text))) => text,
+            (KeepsJsonFields(), _) => null,
+          };
     final created = switch (text) {
       null => null,
       final text => switch (_signIns[signIn]?.created?.read(text)) {
@@ -295,7 +306,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
       body: body,
       redirects: redirects,
     );
-    return switch (_keep(request.keep, keeps, bytes)) {
+    return switch (kept) {
       Ran(output: final kept) => Ran(response(kept)),
       NothingRan(:final why) || StoppedPartway(:final why) => StoppedPartway(
         why: '$at: $why',
