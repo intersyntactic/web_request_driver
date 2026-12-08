@@ -11,6 +11,8 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
     show UserId;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
+import 'web_request_sender.dart' show neverThrowing;
+
 /// A web action the airlock allowed the web driver, as its decision entry
 /// holds it: exactly the granted requests, each bound to its redirect rule,
 /// never the proposal's.
@@ -156,10 +158,12 @@ Future<Outcome<List<WebResponse>>> sendInOrder(
         return NothingRan('$at: $why');
       case NothingRan(:final why):
         return StoppedPartway(why: '$at: $why', done: responses);
+      // Nothing known of the first request stays unknown: an empty list
+      // would say it is known that nothing came back.
       case StoppedPartway(:final why, done: null):
         return StoppedPartway(
           why: '$at went out with no response: $why',
-          done: responses,
+          done: responses.isEmpty ? null : responses,
         );
       case StoppedPartway(:final why, done: final response?):
         return StoppedPartway(why: '$at: $why', done: [...responses, response]);
@@ -186,8 +190,9 @@ Future<Outcome<List<WebResponse>>> sendInOrder(
 final class WebRequestTakeEntries
     implements ReadsAndWritesTakeEntries<WebActionToTake, WebOutput> {
   /// [log] gets why a decision couldn't be read, or wasn't taken.
-  WebRequestTakeEntries(UnitRun run, this.user, this._log)
-    : _serving = OtherDriverProcessServing.of(
+  WebRequestTakeEntries(UnitRun run, this.user, void Function(String line) log)
+    : _log = neverThrowing(log),
+      _serving = OtherDriverProcessServing.of(
         WebDriver.web.name,
         run,
       )!; // the web driver is no program driver

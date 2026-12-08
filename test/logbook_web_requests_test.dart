@@ -214,6 +214,22 @@ void main() {
       expect(stopped.done, [createdOne]);
     });
 
+    test(
+      'a first request that went out unanswered leaves nothing known',
+      () async {
+        final web = AnswersInTurn([
+          const StoppedPartway(why: 'dropped', done: null),
+        ]);
+        final out = await sendInOrder(web, [one, two]);
+        final stopped = out as StoppedPartway<List<WebResponse>>;
+        expect(
+          stopped.why,
+          'request 1 of 2 went out with no response: dropped',
+        );
+        expect(stopped.done, isNull);
+      },
+    );
+
     test('a request that stopped after its answer keeps that answer', () async {
       final web = AnswersInTurn([
         StoppedPartway(why: 'body over', done: createdOne),
