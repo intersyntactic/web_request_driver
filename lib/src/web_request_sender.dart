@@ -364,7 +364,14 @@ final class WebRequestSender implements CarriesOutWebRequests {
       why: 'body over $maxBodyBytes bytes',
       done: null,
     ),
-    (_, final KeepsJsonFields rule, final kept?) => Ran(rule.keepFrom(kept)),
+    (BodyToKeep.text, final KeepsJsonFields rule, final kept?) => Ran(
+      rule.keepFrom(kept),
+    ),
+    // GrantedRequest.under refuses this pairing; said here too, so a
+    // request for bytes never gets text back.
+    (BodyToKeep.bytes, KeepsJsonFields(), _?) => const NothingRan(
+      'a grant keeping JSON fields cannot keep bytes',
+    ),
     (BodyToKeep.text, KeepsWholeBody(), final kept?) => _utf8(kept),
     (BodyToKeep.bytes, KeepsWholeBody(), final kept?) => Ran(BytesBody(kept)),
   };
