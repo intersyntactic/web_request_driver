@@ -713,8 +713,10 @@ extension on Method {
   String get http => name.toUpperCase();
 }
 
-/// [HttpCall] over `dart:io`, giving up after [quiet] (ten seconds) without
-/// progress. A redirect is answered, not followed: the driver decides which
+/// [HttpCall] over `dart:io`, giving up when connecting, or sending the
+/// request and waiting for the reply's headers, takes longer than [quiet]
+/// (ten seconds), or when the reply's body goes [quiet] without a byte. An
+/// upload slower than [quiet] in all is given up on too. A redirect is answered, not followed: the driver decides which
 /// to follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
 ///

@@ -384,7 +384,6 @@ void main() {
         }
         await stalled.close();
       });
-      final before = _openDescriptors();
       await expectLater(
         httpCall(
           OutgoingChange(
@@ -400,12 +399,13 @@ void main() {
         ),
         throwsA(isA<TimeoutException>()),
       );
+      // Asked of the operating system, not of the site: reading would drain
+      // the upload, and then TLS would close the connection by itself.
       expect(held, hasLength(1));
-      // The stalled site runs in this process, so its end stays counted.
       final deadline = DateTime.now().add(const Duration(seconds: 2));
-      while (_openDescriptors() > before + held.length) {
+      while (await _openConnectionsTo(stalled.port) > 0) {
         if (DateTime.now().isAfter(deadline)) fail('connection still open');
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
       }
     });
 
@@ -442,8 +442,14 @@ void main() {
   });
 }
 
-/// The descriptors this process has open.
-int _openDescriptors() => Directory('/dev/fd').listSync().length;
+/// How many of this process's TCP connections lead to [port] on loopback.
+Future<int> _openConnectionsTo(int port) async {
+  final r = await Process.run('lsof', ['-nP', '-a', '-p', '$pid', '-iTCP']);
+  return '${r.stdout}'
+      .split('\n')
+      .where((line) => line.contains('->127.0.0.1:$port '))
+      .length;
+}
 
 /// `SO_LINGER`, which with a zero timeout makes a close send a reset.
 final _soLinger = Platform.isMacOS ? 0x80 : 13;
