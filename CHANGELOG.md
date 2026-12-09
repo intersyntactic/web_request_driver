@@ -20,6 +20,14 @@ port) is answered `notAWebAddress`.
   `INVOCATION_ID` missing or malformed, or set beside the socket's
   variables, the service exits 78. With `DRIVER_NAME` unset, it serves the
   socket as before.
+- `bin/stopped.dart` is is_driver_unit_take_loop ^0.2.3's
+  `driver_process_stopped` main. A unit's `ExecStopPost` runs it to write
+  the run's `driver-process-stopped` entry as the driver's own user. It
+  exits 0 when the entry is recorded, 1 when it isn't, and 78 when
+  misconfigured.
+- On is_driver_unit_take_loop ^0.2.3 and is_driver_version_check ^0.5.0,
+  which move together. A driver exception's outcome now names only its
+  type, not its text.
 - Requests are carried out by `WebRequestSender`, shared by the socket
   and the take loop. `WebRequestDriver.maxBodyBytes` is gone; the limit
   is the sender's.
