@@ -197,6 +197,17 @@ void main() {
     expect(sent, isEmpty);
   });
 
+  // The answer's reason is kept for good, and a sender could paste a token
+  // where a sign-in's name goes.
+  test('refuses a sign-in that does not parse, never repeating it', () async {
+    await start();
+    final answer = await raw(jsonEncode(wire({'signIn': 'Bearer stolen'})));
+    expect(answer, startsWith(nothingRan));
+    expect(answer, contains('not a sign-in'));
+    expect(answer, isNot(contains('stolen')));
+    expect(sent, isEmpty);
+  });
+
   // A request with no grant is refused rather than read as following none.
   test('refuses a request carrying no grant', () async {
     await start();

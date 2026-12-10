@@ -399,32 +399,39 @@ void main() {
     late Map<String, HttpResult> site;
     late Set<String> drops;
     late List<String> log;
+    late List<Uri> refused;
 
-    Future<CarriesOutWebRequests> reading({int maxBodyBytes = 1 << 20}) =>
-        startDriver(
-          {bot: reader},
-          now: () => clock,
-          log: log.add,
-          maxBodyBytes: maxBodyBytes,
-          http: (method, url, headers, body, maxBytes) async {
-            calls.add((method: method, url: url, headers: headers));
-            if (url.host == 'auth.example') {
-              return answer(200, '{"access_token":"t0ken","expires_in":3600}');
-            }
-            final key = '${method.name.toUpperCase()} $url';
-            if (drops.contains(key)) {
-              throw HttpException(
-                'Connection closed before full header was received',
-                uri: url,
-              );
-            }
-            final r = site[key] ?? answer(404, 'no such page');
-            final read = r.body;
-            return read != null && read.length > maxBytes
-                ? (status: r.status, body: null, location: r.location)
-                : r;
-          },
-        );
+    Future<CarriesOutWebRequests> reading({
+      int maxBodyBytes = 1 << 20,
+      Set<String> notPublicHosts = const {},
+      Set<String> unreachableHosts = const {},
+    }) => startDriver(
+      {bot: reader},
+      notPublicHosts: notPublicHosts,
+      unreachableHosts: unreachableHosts,
+      refused: refused.add,
+      now: () => clock,
+      log: log.add,
+      maxBodyBytes: maxBodyBytes,
+      http: (method, url, headers, body, maxBytes) async {
+        calls.add((method: method, url: url, headers: headers));
+        if (url.host == 'auth.example') {
+          return answer(200, '{"access_token":"t0ken","expires_in":3600}');
+        }
+        final key = '${method.name.toUpperCase()} $url';
+        if (drops.contains(key)) {
+          throw HttpException(
+            'Connection closed before full header was received',
+            uri: url,
+          );
+        }
+        final r = site[key] ?? answer(404, 'no such page');
+        final read = r.body;
+        return read != null && read.length > maxBytes
+            ? (status: r.status, body: null, location: r.location)
+            : r;
+      },
+    );
 
     /// Follows hops anywhere on api.example, with the sign-in.
     final staysOnApi = RedirectsStayUnder(AddressPrefix.of(api, wholeSite));
@@ -460,6 +467,7 @@ void main() {
       site = {};
       drops = {};
       log = [];
+      refused = [];
     });
 
     test('keeps a 2xx body as text when asked', () async {
@@ -573,7 +581,7 @@ void main() {
 
     group('a redirect to one named download site', () {
       final download = Origin.parse('https://download.example')!;
-      final toDownload = RedirectsTo.of(download)!;
+      final toDownload = RedirectsTo.of([download])!;
 
       test('follows one hop there, query and all, without the secret, '
           'recording the site', () async {
@@ -619,6 +627,18 @@ void main() {
         expect(whyNot(out), WhyNotFollowed.otherOrigin);
         expect(notFollowed(out).notFollowed.to, files);
         expect(calls.where((c) => c.url.host == 'files.example'), isEmpty);
+      });
+
+      test('follows one hop to any of several named sites', () async {
+        site['GET https://api.example/a'] = redirect('https://files.example/f');
+        site['GET https://files.example/f'] = answer(200, 'f');
+        final r = await ran(
+          (await reading()).carryOutWebRequest(
+            get('/a', redirects: RedirectsTo.of([download, files])!),
+          ),
+        );
+        expect((r.body as TextBody).text, 'f');
+        expect(r.redirects, [files]);
       });
 
       // The sign-in names fields of its own API's replies, not the download
@@ -767,6 +787,139 @@ void main() {
       expect(calls.where((c) => c.url.path == '/out/x'), isEmpty);
     });
 
+    group('a redirect to any public site', () {
+      const anyPublic = RedirectsToAnyPublicSite();
+      final router = Origin.parse('http://router.example')!;
+      final cdn = Origin.parse('https://cdn.example')!;
+
+      // The rule refuses a request with a sign-in, so none here has one.
+      GrantedRequest unsigned(String path) => granted(
+        ProposedRequest.get(
+          api,
+          path: WebPath.parse(path)!,
+          keep: BodyToKeep.text,
+        ),
+        anyPublic,
+      );
+
+      test('follows a hop to a public site', () async {
+        site['GET https://api.example/a'] = redirect('https://cdn.example/f');
+        site['GET https://cdn.example/f'] = answer(200, 'f');
+        final r = await ran(
+          (await reading()).carryOutWebRequest(unsigned('/a')),
+        );
+        expect((r.body as TextBody).text, 'f');
+        expect(r.redirects, [cdn]);
+      });
+
+      test('answers notPublicAddress for a hop whose name resolves to no '
+          'public address, reaching nothing there', () async {
+        site['GET https://api.example/a'] = redirect(
+          'http://router.example/admin',
+        );
+        final out = await (await reading(notPublicHosts: {'router.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
+        expect(notFollowed(out).notFollowed.to, router);
+        expect(notFollowed(out).status.code, 302);
+        expect(notFollowed(out).redirects, isEmpty);
+        expect(refused, [Uri.parse('http://router.example/admin')]);
+        expect(log.last, contains("no public address"));
+      });
+
+      // The request itself never left, so it is safe to retry: not a stop
+      // partway.
+      test('answers NothingRan for a request whose own name resolves to no '
+          'public address', () async {
+        final out = await (await reading(notPublicHosts: {'api.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(
+          (out as NothingRan).why,
+          'api.example resolves to no public address',
+        );
+        expect(refused, [Uri.parse('https://api.example/a')]);
+        expect(calls, isEmpty);
+      });
+
+      test('answers NothingRan for a request that could not connect', () async {
+        final out = await (await reading(unreachableHosts: {'api.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(
+          (out as NothingRan).why,
+          'api.example: not connected: no address answered',
+        );
+      });
+
+      // The request before the hop was sent and answered, so this one is
+      // partway.
+      test('stops partway when a hop could not connect', () async {
+        site['GET https://api.example/a'] = redirect('https://cdn.example/f');
+        final out = await (await reading(unreachableHosts: {'cdn.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(
+          (out as StoppedPartway).why,
+          'cdn.example: not connected: no address answered',
+        );
+      });
+
+      test('answers NothingRan, with no request sent, when the sign-in\'s '
+          'token service resolves to no public address', () async {
+        final out = await (await reading(notPublicHosts: {'auth.example'}))
+            .carryOutWebRequest(get('/a'));
+        expect(
+          (out as NothingRan).why,
+          'some-bot: token: auth.example resolves to no public address',
+        );
+        expect(refused, [Uri.parse('https://auth.example/token')]);
+        expect(calls, isEmpty);
+      });
+
+      test('keeps the hops before a refused one', () async {
+        site['GET https://api.example/a'] = redirect('https://cdn.example/f');
+        site['GET https://cdn.example/f'] = redirect('http://router.example/');
+        final out = await (await reading(notPublicHosts: {'router.example'}))
+            .carryOutWebRequest(unsigned('/a'));
+        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
+        expect(notFollowed(out).redirects, [cdn]);
+      });
+
+      // A grant naming the site approves the name, not where it resolves.
+      test('checks a hop under a rule naming its site too', () async {
+        site['GET https://api.example/a'] = redirect(
+          'https://download.example/f',
+        );
+        site['GET https://download.example/f'] = answer(200, 'f');
+        final out = await (await reading(notPublicHosts: {'download.example'}))
+            .carryOutWebRequest(
+              get(
+                '/a',
+                redirects: RedirectsTo.of([
+                  Origin.parse('https://download.example')!,
+                ])!,
+              ),
+            );
+        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
+        expect(refused, [Uri.parse('https://download.example/f')]);
+      });
+
+      // The grant judges a hop by its site, so the driver must dial that
+      // site and not the spelling the redirect used.
+      test('dials the granted site for a hop spelled another way', () async {
+        site['GET https://api.example/a'] = redirect('https://2130706433/f');
+        site['GET https://127.0.0.1/f'] = answer(200, 'f');
+        final r = await ran(
+          (await reading()).carryOutWebRequest(
+            get(
+              '/a',
+              redirects: RedirectsTo.of([Origin.parse('https://127.0.0.1')!])!,
+            ),
+          ),
+        );
+        expect((r.body as TextBody).text, 'f');
+        expect(calls.last.url.host, '127.0.0.1');
+      });
+    });
+
     group('a redirect on the request\'s own site stays under its grant', () {
       final drive = PathPrefix.parse('/v1.0/drives/d/')!;
       const content = '/v1.0/drives/d/items/i/content';
@@ -899,7 +1052,9 @@ void main() {
       await (await reading()).carryOutWebRequest(
         get(
           '/a',
-          redirects: RedirectsTo.of(Origin.parse('https://download.example')!)!,
+          redirects: RedirectsTo.of([
+            Origin.parse('https://download.example')!,
+          ])!,
         ),
       );
       expect(log.single, contains('https://download.example'));
@@ -915,7 +1070,9 @@ void main() {
       final out = await (await reading()).carryOutWebRequest(
         get(
           '/a',
-          redirects: RedirectsTo.of(Origin.parse('https://download.example')!)!,
+          redirects: RedirectsTo.of([
+            Origin.parse('https://download.example')!,
+          ])!,
         ),
       );
       // A followed hop changed nothing, so nothing is known to be done.
@@ -1249,7 +1406,7 @@ void main() {
       );
       site['GET https://cdn.example/any/where?sig=1'] = answer(200, 'image');
       final out = await (await sending()).carryOutWebRequest(
-        read('/v27.0/123/media', RedirectsTo.of(cdn)!),
+        read('/v27.0/123/media', RedirectsTo.of([cdn])!),
       );
       expect(successful(out).redirects, [cdn]);
       expect(calls.last.headers, isNot(contains('authorization')));
