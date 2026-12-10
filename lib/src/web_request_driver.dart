@@ -1,17 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
-import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
 import 'credential.dart';
 import 'socket_over_raw_socket.dart';
+import 'web_request_sender.dart';
 
 /// One HTTP response: its [status], its [body] or null when the body ran
 /// past the call's limit, and the address a redirect names in [location].
@@ -102,15 +101,12 @@ final class NotConnected extends NothingSent {
 /// only to the sites that sign-in is for.
 final class WebRequestDriver {
   WebRequestDriver._(
-    Map<SignIn, Credential> signIns,
-    this.maxBodyBytes,
-    this._http,
-    this._now,
+    this._sender,
     this._log,
     this._socketUserCheck,
     this._socket,
     this._server,
-  ) : _signIns = Map.unmodifiable(signIns);
+  );
 
   /// Listens on [socket], carrying out requests under [signIns] for the
   /// user [caller] alone. A socket file nothing listens on is replaced.
@@ -126,12 +122,16 @@ final class WebRequestDriver {
     SocketUserReader? socketUserReader,
     int maxBodyBytes = defaultMaxBodyBytes,
   }) async {
+    final lines = neverThrowing(log ?? (_) {});
     final driver = WebRequestDriver._(
-      signIns,
-      maxBodyBytes,
-      http ?? httpCall,
-      now ?? DateTime.now,
-      _neverThrowing(log ?? _silent),
+      WebRequestSender(
+        signIns,
+        http: http,
+        now: now,
+        log: lines,
+        maxBodyBytes: maxBodyBytes,
+      ),
+      lines,
       SocketUserCheck.only(caller, reader: socketUserReader),
       socket,
       await _bind(socket),
@@ -140,55 +140,20 @@ final class WebRequestDriver {
     return driver;
   }
 
-  final Map<SignIn, Credential> _signIns;
-  final HttpCall _http;
-  final DateTime Function() _now;
+  final WebRequestSender _sender;
   final SocketUserCheck _socketUserCheck;
   final File _socket;
   final ServerSocket _server;
 
-  /// The largest body read from a site. A body kept for the logbook that is
-  /// larger is [StoppedPartway].
-  final int maxBodyBytes;
-
-  static const defaultMaxBodyBytes = 16 * 1024 * 1024;
+  /// As [WebRequestSender.defaultMaxBodyBytes].
+  static const defaultMaxBodyBytes = WebRequestSender.defaultMaxBodyBytes;
 
   /// A request is a web request's address and body, so far smaller than this.
   static const maxRequest = 1 << 20;
 
-  /// A token reply is a few hundred bytes; anything near this is not one.
-  static const _maxTokenBytes = 64 * 1024;
-
-  /// For whoever runs the driver, not the logbook: one line per 2xx (site,
-  /// status, created id), and a refusal's reason when only its body says
-  /// it, from a non-2xx reply or a token the sign-in service would not issue.
+  /// For whoever runs the driver: a refused caller, a dropped connection,
+  /// and what [WebRequestSender] logs.
   final void Function(String line) _log;
-
-  static void _silent(String _) {}
-
-  /// [log], unable to throw: a line that can't be written must not change
-  /// what a caller is answered, nor end the driver.
-  static void Function(String line) _neverThrowing(
-    void Function(String line) log,
-  ) => (line) {
-    try {
-      log(line);
-    } on Object {
-      // Dropped: a log that can't be written has nowhere to say so.
-    }
-  };
-
-  /// Enough of a body to say why; an error page can run to megabytes.
-  static String _clip(String body) =>
-      body.length <= 2000 ? body : '${body.substring(0, 2000)}…';
-
-  /// Each sign-in's token, once issued. Only an issued token is kept, so a
-  /// fetch that failed is never what a later request finds.
-  final _tokens = <SignIn, _Token>{};
-
-  /// A token fetch under way, shared by concurrent web requests so a burst
-  /// asks for one token, not many; gone once it completes, however it does.
-  final _fetching = <SignIn, Future<_Token>>{};
 
   static Future<ServerSocket> _bind(File socket) async {
     final address = InternetAddress(
@@ -248,7 +213,7 @@ final class WebRequestDriver {
           await _answer(socket, NothingRan('not a request: ${e.runtimeType}'));
           return;
         }
-        outcome = await _carryOutAnswering(decoded);
+        outcome = await _sender.carryOutWebRequest(decoded);
       }
       await _answer(socket, outcome);
     } on SocketException {
@@ -258,23 +223,6 @@ final class WebRequestDriver {
       // request in flight with it.
       _log('dropped a connection: ${e.runtimeType}\n$stack');
       socket.destroy();
-    }
-  }
-
-  /// [_carryOut], or for an error it did not foresee, a stop whose effect
-  /// is unknown. Only the error's type is logged: its message can hold a
-  /// header's value, the sign-in's among them.
-  Future<Outcome<WebResponse>> _carryOutAnswering(
-    GrantedRequest granted,
-  ) async {
-    try {
-      return await _carryOut(granted);
-    } on Object catch (e, stack) {
-      _log('failed carrying out a request: ${e.runtimeType}\n$stack');
-      return StoppedPartway(
-        why: 'the driver failed: ${e.runtimeType}',
-        done: null,
-      );
     }
   }
 
@@ -291,425 +239,10 @@ final class WebRequestDriver {
       socket.destroy();
     }
   }
-
-  Future<Outcome<WebResponse>> _carryOut(GrantedRequest granted) async {
-    final request = granted.proposed;
-    final url = _url(request);
-    if (url == null) return NothingRan('path leaves ${request.origin}');
-    final signIn = request.signIn;
-    final credential = signIn == null ? null : _signIns[signIn];
-    if (signIn != null && credential == null) {
-      return NothingRan('no sign-in $signIn');
-    }
-    // The airlock decides who may go where by name alone; only here is it
-    // known that a secret would ride along to a site that never issued it.
-    if (credential != null && !credential.origins.contains(request.origin)) {
-      return NothingRan('$signIn is not for ${request.origin}');
-    }
-    if (credential != null &&
-        !credential.reaches(request.origin, request.path)) {
-      return NothingRan(
-        '$signIn reaches only ${_pins(credential, request.origin)} '
-        'on ${request.origin}',
-      );
-    }
-
-    String? authorization;
-    if (credential != null) {
-      try {
-        authorization = await _authorization(signIn!, credential);
-      } on _TokenRefused catch (e) {
-        return NothingRan('$signIn: $e');
-      } on Object catch (e, stack) {
-        // Before the request itself, so nothing of it was sent. Only the
-        // type is logged, as in _carryOutAnswering.
-        _log('failed getting a token: ${e.runtimeType}\n$stack');
-        return NothingRan('$signIn: token: failed (${e.runtimeType})');
-      }
-    }
-
-    final method = request.method;
-    // Every site the request reached, for the log and the response: a site
-    // only, since a path can carry a token however it is encoded.
-    final redirects = <Origin>[];
-    var at = request.origin;
-    // A host fetched without the sign-in is not one the sign-in describes,
-    // and its error can repeat the signed address it was sent, token and
-    // all, so nothing of its body is read or logged.
-    var withoutSignIn = false;
-    final changing = method.changing;
-    OutgoingRequest send = changing == null
-        ? OutgoingGet(url, authorization: authorization)
-        : OutgoingChange(
-            changing,
-            url,
-            authorization: authorization,
-            body: request.body,
-          );
-    // From here on the request has gone out, so a stop is partway. Its
-    // done is null: before an answer nothing is known, and after a
-    // followed redirect, which only a GET makes, nothing was changed.
-    // The 3xx that sent the request to [at], once a redirect is followed.
-    RedirectStatus? redirectedBy;
-    while (true) {
-      final HttpResult r;
-      try {
-        r = await _http(send, maxBodyBytes);
-      } on NothingSent catch (e) {
-        // Before a redirect it is the request itself that never left, so
-        // it is safe to try again.
-        if (redirectedBy == null) {
-          _log('${method.http} $at: nothing sent: $e');
-          return NothingRan('$e');
-        }
-        switch (e) {
-          case NotPublicAddressRefused():
-            _log('${method.http} $at: hop refused, no public address');
-            return Ran(
-              RedirectNotFollowedResponse(
-                redirectedBy,
-                RedirectNotFollowed(WhyNotFollowed.notPublicAddress, to: at),
-                redirects: redirects.sublist(0, redirects.length - 1),
-              ),
-            );
-          // The request before the hop was sent and answered.
-          case NotConnected():
-            _log('${method.http} $at: $e');
-            return StoppedPartway(why: '$e', done: null);
-        }
-      } on IOException catch (e) {
-        _log('${method.http} $at: ${_failure(e)}');
-        return StoppedPartway(why: '$at: ${_failure(e)}', done: null);
-      } on TimeoutException {
-        return StoppedPartway(why: '$at: timed out', done: null);
-      }
-      final status = ResponseStatus.parse(r.status);
-      switch (status) {
-        case null:
-          return StoppedPartway(
-            why: '$at answered ${r.status}, not an HTTP status',
-            done: null,
-          );
-        case SuccessfulStatus():
-          return _successful(
-            request,
-            at,
-            status,
-            r.body,
-            redirects,
-            withoutSignIn: withoutSignIn,
-          );
-        case UnsuccessfulStatus():
-          return _unsuccessful(
-            request,
-            status,
-            r.body,
-            redirects,
-            withoutSignIn: withoutSignIn,
-          );
-        case RedirectStatus():
-          final decision = switch (r.location) {
-            null => const RedirectNotFollowed(WhyNotFollowed.noLocation),
-            final location => _decide(
-              granted,
-              credential,
-              send.url.resolveUri(location),
-              redirects.length,
-            ),
-          };
-          switch (decision) {
-            case RedirectNotFollowed():
-              return Ran(
-                RedirectNotFollowedResponse(
-                  status,
-                  decision,
-                  redirects: redirects,
-                ),
-              );
-            case FollowRedirect(:final fetch, :final sendsSignIn):
-              redirects.add(fetch.site);
-              at = fetch.site;
-              redirectedBy = status;
-              withoutSignIn = !sendsSignIn;
-              send = OutgoingGet(
-                fetch.uri,
-                authorization: sendsSignIn ? authorization : null,
-              );
-          }
-      }
-    }
-  }
-
-  /// Whether to follow [hop], the absolute address a 3xx named, after
-  /// [followed] redirects: the grant's rule, and for a hop that carries the
-  /// sign-in, the sign-in's own sites and pins too, which only the driver
-  /// holds. A hop that doesn't carry it is bounded by the rule alone.
-  static RedirectDecision _decide(
-    GrantedRequest granted,
-    Credential? credential,
-    Uri hop,
-    int followed,
-  ) {
-    final decision = granted.decide(hop, alreadyFollowed: followed);
-    if (decision case FollowRedirect(sendsSignIn: true, :final fetch)
-        when credential != null) {
-      final site = fetch.site;
-      if (!credential.origins.contains(site)) {
-        return RedirectNotFollowed(WhyNotFollowed.signInNotForOrigin, to: site);
-      }
-      final path = WebPath.parse(fetch.uri.path);
-      if (path == null || !credential.reaches(site, path)) {
-        return RedirectNotFollowed(WhyNotFollowed.outsideSignInPins, to: site);
-      }
-    }
-    return decision;
-  }
-
-  /// A 2xx from [at]: its created id, and its body as [request] asked. A
-  /// body that can't be kept still leaves the status and created id, since
-  /// those are what was done. A host fetched [withoutSignIn] is not the one
-  /// the sign-in's `created` field describes, so none is read from it.
-  Outcome<WebResponse> _successful(
-    ProposedRequest request,
-    Origin at,
-    SuccessfulStatus status,
-    Uint8List? bytes,
-    List<Origin> redirects, {
-    required bool withoutSignIn,
-  }) {
-    final signIn = request.signIn;
-    final text = bytes == null || withoutSignIn
-        ? null
-        : utf8.decode(bytes, allowMalformed: true);
-    final created = switch (text) {
-      null => null,
-      final text => switch (_signIns[signIn]?.created?.read(text)) {
-        null => null,
-        final raw => CreatedId.parse(raw),
-      },
-    };
-    // Site and created id only: a path holds conversation ids, a body
-    // whatever the site sent.
-    _log(
-      '${request.method.http} ${request.origin} '
-      '${signIn == null ? '' : 'as $signIn '}'
-      '$status${created == null ? '' : ' created $created'}',
-    );
-    SuccessfulResponse response(ResponseBody body) => SuccessfulResponse(
-      status,
-      created: created,
-      body: body,
-      redirects: redirects,
-    );
-    return switch (_keep(request.keep, bytes)) {
-      Ran(output: final kept) => Ran(response(kept)),
-      NothingRan(:final why) || StoppedPartway(:final why) => StoppedPartway(
-        why: '$at: $why',
-        done: response(const NoBody()),
-      ),
-    };
-  }
-
-  /// A 1xx, 4xx or 5xx, with the site's reason when the sign-in says where
-  /// its reply keeps one. The body is logged for whoever runs the driver,
-  /// by site alone. A host fetched [withoutSignIn] gives neither: its error
-  /// can repeat the signed address it was sent, token and all.
-  Outcome<WebResponse> _unsuccessful(
-    ProposedRequest request,
-    UnsuccessfulStatus status,
-    Uint8List? bytes,
-    List<Origin> redirects, {
-    required bool withoutSignIn,
-  }) {
-    final signIn = request.signIn;
-    final text = bytes == null || withoutSignIn
-        ? null
-        : utf8.decode(bytes, allowMalformed: true);
-    final body = switch ((withoutSignIn, text)) {
-      (true, _) => 'body not read from a host sent no sign-in',
-      (false, null) => 'body over $maxBodyBytes bytes',
-      (false, final text?) => _clip(text),
-    };
-    _log(
-      '${request.method.http} ${request.origin} '
-      '${signIn == null ? '' : 'as $signIn '}'
-      '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
-      '$status: $body',
-    );
-    return Ran(
-      UnsuccessfulResponse(
-        status,
-        refusedBecause: text == null
-            ? null
-            : _word(_signIns[signIn]?.refusedBecause?.read(text)),
-        redirects: redirects,
-      ),
-    );
-  }
-
-  /// What of [bytes] to keep, as [keep] asks; [bytes] is null when the body
-  /// ran past [maxBodyBytes].
-  Outcome<ResponseBody> _keep(BodyToKeep keep, Uint8List? bytes) =>
-      switch ((keep, bytes)) {
-        (BodyToKeep.none, _) => const Ran(NoBody()),
-        (_, null) => StoppedPartway(
-          why: 'body over $maxBodyBytes bytes',
-          done: null,
-        ),
-        (BodyToKeep.text, final kept?) => _utf8(kept),
-        (BodyToKeep.bytes, final kept?) => Ran(BytesBody(kept)),
-      };
-
-  /// [bytes] as text; `utf8.decode` drops a leading byte order mark, so it
-  /// is put back to keep the exact text.
-  static Outcome<ResponseBody> _utf8(Uint8List bytes) {
-    final bom =
-        bytes.length >= 3 &&
-        bytes[0] == 0xef &&
-        bytes[1] == 0xbb &&
-        bytes[2] == 0xbf;
-    try {
-      return Ran(TextBody('${bom ? '\u{feff}' : ''}${utf8.decode(bytes)}'));
-    } on FormatException {
-      return const StoppedPartway(why: 'body is not UTF-8', done: null);
-    }
-  }
-
-  /// What went wrong, without the address: an [HttpException] prints its
-  /// uri, query and all, and a redirect's query can be a download's token.
-  static String _failure(IOException e) => switch (e) {
-    HttpException(:final message) ||
-    SocketException(:final message) ||
-    TlsException(:final message) => message,
-    _ => '${e.runtimeType}',
-  };
-
-  /// The path prefixes [credential] is pinned to on [origin], for a refusal.
-  static String _pins(Credential credential, Origin origin) =>
-      credential.pathPrefixes[origin]?.join(' ') ?? '/';
-
-  /// The authorization header's value for [credential]; throws
-  /// [_TokenRefused] when the sign-in service will not issue a token.
-  Future<String> _authorization(SignIn signIn, Credential credential) async {
-    switch (credential) {
-      case BearerToken(:final authorization):
-        return authorization;
-      case ClientCredentials():
-        if (_tokens[signIn] case final token?
-            when _now().isBefore(token.until)) {
-          return 'Bearer ${token.value}';
-        }
-        final token = await (_fetching[signIn] ??= _fetch(signIn, credential));
-        return 'Bearer ${token.value}';
-    }
-  }
-
-  /// [app]'s token, kept for [signIn] once issued.
-  Future<_Token> _fetch(SignIn signIn, ClientCredentials app) async {
-    try {
-      return _tokens[signIn] = await _clientCredentialsToken(app);
-    } finally {
-      _fetching.remove(signIn);
-    }
-  }
-
-  /// Fetched again five minutes before it would expire, so a call never
-  /// carries one that lapses in flight.
-  Future<_Token> _clientCredentialsToken(ClientCredentials app) async {
-    final HttpResult r;
-    try {
-      r = await _http(
-        OutgoingChange(
-          ChangingMethod.post,
-          app.tokenUrl,
-          body: RequestBody(app.tokenForm, ContentType.formUrlEncoded),
-        ),
-        _maxTokenBytes,
-      );
-    } on NothingSent catch (e) {
-      throw _TokenRefused('token: $e');
-    } on IOException catch (e) {
-      throw _TokenRefused('token: ${_failure(e)}');
-    } on TimeoutException {
-      throw _TokenRefused('token: timed out');
-    }
-    final bytes = r.body;
-    if (bytes == null) throw _TokenRefused('token: reply too large');
-    final body = utf8.decode(bytes, allowMalformed: true);
-    if (r.status != 200) {
-      // A refusal's body is the service's error, never the token: a 200's
-      // body is not logged, since that is where the token is.
-      _log('token from ${app.tokenUrl.host} ${r.status}: ${_clip(body)}');
-      final error = _word(_oauthError.read(body));
-      throw _TokenRefused(
-        'token: ${r.status}${error == null ? '' : ' $error'}',
-      );
-    }
-    return switch (_json(body)) {
-      {'access_token': final String value, 'expires_in': final int seconds}
-          when isSendableToken(value) && seconds > 0 =>
-        _Token(
-          value,
-          _now().add(
-            Duration(seconds: min(seconds, _longestTokenLife)) -
-                const Duration(minutes: 5),
-          ),
-        ),
-      _ => throw _TokenRefused('token: unreadable reply'),
-    };
-  }
-
-  /// Longer than any token service issues, and short enough that
-  /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
-  static const _longestTokenLife = 24 * 60 * 60;
-
-  /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
-  /// protocol's own, so every token service gives it.
-  static final _oauthError = ReplyField.parse('error')!;
-
-  /// A reason short enough to keep for good; a field that holds more than a
-  /// word or two was named by mistake.
-  static String? _word(String? reason) => reason == null
-      ? null
-      : reason.length <= 200
-      ? reason
-      : '${reason.substring(0, 200)}…';
-
-  /// [ProposedRequest.path] appended to its origin, or null when the result
-  /// names another site. [WebPath] already cannot, so this is the backstop
-  /// for the one place a secret would follow the request somewhere it was
-  /// not decided to go.
-  static Uri? _url(ProposedRequest request) {
-    final url = Uri.tryParse('${request.origin}${request.path.value}');
-    if (url == null || Origin.parse(url.origin) != request.origin) return null;
-    return url;
-  }
-
-  static Object? _json(String body) {
-    try {
-      return jsonDecode(body);
-    } on FormatException {
-      return null;
-    }
-  }
 }
 
-final class _Token {
-  _Token(this.value, this.until);
-  final String value;
-  final DateTime until;
-}
-
-final class _TokenRefused implements Exception {
-  _TokenRefused(this.why);
-  final String why;
-
-  @override
-  String toString() => why;
-}
-
-extension on Method {
-  /// The method as an HTTP request line spells it.
+/// A [Method] as an HTTP request line spells it.
+extension MethodOnTheWire on Method {
   String get http => name.toUpperCase();
 }
 

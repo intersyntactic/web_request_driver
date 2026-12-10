@@ -1,0 +1,102 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
+import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
+import 'package:test/test.dart';
+
+final _suit = Suit.parse('suit-1')!;
+
+final trajectoryForTests = TrajectoryId.parse('a1' * 32)!;
+
+/// The row these tests' grants name.
+final byRow = AllowedByRow(
+  RuleName.parse('web-for-tests')!,
+  rules: EntryId.parse('c1' * 32)!,
+);
+
+/// The airlock's decision on a proposal to run [program] on [input], made
+/// as the airlock makes it: the proposal read from the bytes the logbook
+/// stores, after [previous], then decided. A fetch or web requests are
+/// granted [rule], or refused with [refused] when given; a read is allowed
+/// to the suit's file driver, and a reply to the trajectory's conversation;
+/// anything else is refused. `proposed` is the
+/// proposal's entry id.
+({Uint8List body, EntryId proposed}) decided<I, O>(
+  Program<I, O> program,
+  I input, {
+  RedirectRule rule = const FollowsNoRedirect(),
+  DenialReason? refused,
+  ObjectId? previous,
+}) {
+  final stored = utf8.encode(
+    '${ActionProposedByAgentLoop.kind}\n${previous?.hex ?? '-'}\n'
+    '${program.proposal(input, at: ProposedForTheModelCall.at(0))}',
+  );
+  final proposal = switch (ProposalToDecide.read(stored, (
+    id: trajectoryForTests,
+    suit: _suit,
+    reply: UnderWebAddressWithWriter(_replyEndpoint, const _PostsEachText()),
+  ))) {
+    final ProposalToDecide p => p,
+    NotAProposalToDecide(:final why) => fail('not a proposal: $why'),
+  };
+  const notHere = Refuse(RefusedByRules('not in these tests'));
+  final decision = proposal.decided(
+    validUntil: DateTime.utc(2099),
+    blocked: {},
+    modelDriverOf: (_) => fail('no model call in these tests'),
+    onRead: (_) => const GrantRead(by: null),
+    onWrite: (_) => notHere,
+    onStart: (_) => notHere,
+    onWebRequests: (_) => switch (refused) {
+      final reason? => Refuse(reason),
+      null => GrantWebRequests(ruleFor: (_) => (rule: rule, by: byRow)),
+    },
+    onFetch: (_) => switch (refused) {
+      final reason? => Refuse(reason),
+      null => GrantFetch(rule: rule, by: byRow),
+    },
+    onModelCall: (_) => notHere,
+    onReply: (_) =>
+        GrantReply(signIn: SignIn.parse('chat-for-tests')!, by: byRow),
+  );
+  return (body: decision.toEntryBody(), proposed: proposal.id);
+}
+
+/// The trajectory's own conversation, under a web address.
+final _replyEndpoint = RepliesUnderWebAddress(
+  AddressPrefix.of(
+    Origin.parse('https://chat.example')!,
+    PathPrefix.parse('/chats/1/')!,
+  ),
+);
+
+/// Posts a reply's text as one request under the endpoint.
+final class _PostsEachText
+    implements WritesReplyRequests<RepliesUnderWebAddress> {
+  const _PostsEachText();
+
+  @override
+  List<ProposedRequest> draw(
+    RepliesUnderWebAddress to,
+    TrajectoryId trajectory,
+    ReplyContent content,
+  ) => [
+    ProposedRequest.change(
+      to.prefix.origin,
+      method: ChangingMethod.post,
+      path: WebPath.parse('/chats/1/messages')!,
+      body: RequestBody(content.text.value, ContentType.textPlain),
+    ),
+  ];
+
+  @override
+  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
+      const NothingRan('not read in these tests');
+}
