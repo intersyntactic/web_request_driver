@@ -11,6 +11,7 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
 import 'credential.dart';
+import 'socket_over_raw_socket.dart';
 
 /// One HTTP response: its [status], its [body] or null when the body ran
 /// past the call's limit, and the address a redirect names in [location].
@@ -712,8 +713,10 @@ extension on Method {
   String get http => name.toUpperCase();
 }
 
-/// [HttpCall] over `dart:io`, giving up after [quiet] (ten seconds) without
-/// progress. A redirect is answered, not followed: the driver decides which
+/// [HttpCall] over `dart:io`, giving up when connecting, or sending the
+/// request and waiting for the reply's headers, takes longer than [quiet]
+/// (ten seconds), or when the reply's body goes [quiet] without a byte. An
+/// upload slower than [quiet] in all is given up on too. A redirect is answered, not followed: the driver decides which
 /// to follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.
 ///
@@ -818,25 +821,28 @@ Future<ConnectionTask<Socket>> _connectToPublicAddress(
   // `dart:io` cancels this task when its connectionTimeout passes, which
   // must stop every attempt and close any socket that connects after.
   var cancelled = false;
-  final attempts = <ConnectionTask<Socket>>[];
-  final won = Completer<Socket>();
-  ConnectionTask<Socket>? winner;
+  final attempts = <ConnectionTask<RawSocket>>[];
+  final won = Completer<RawSocket>();
+  ConnectionTask<RawSocket>? winner;
+  // The connection between connecting and the end of TLS, kept so a stall
+  // can close it: `dart:io`'s own sockets can't be closed mid-handshake.
+  RawSocket? handshaking;
   var unfinished = public.length;
   String? lastFailure;
 
   Future<void> attempt(InternetAddress address) async {
     try {
       if (cancelled || won.isCompleted) return;
-      final ConnectionTask<Socket> task;
+      final ConnectionTask<RawSocket> task;
       try {
-        task = await Socket.startConnect(address, url.port);
+        task = await RawSocket.startConnect(address, url.port);
       } on SocketException catch (e) {
         lastFailure = e.message;
         return;
       }
       attempts.add(task);
       if (cancelled) task.cancel();
-      final Socket socket;
+      final RawSocket socket;
       try {
         socket = await task.socket.timeout(
           quiet,
@@ -850,7 +856,7 @@ Future<ConnectionTask<Socket>> _connectToPublicAddress(
         return;
       }
       if (cancelled || won.isCompleted) {
-        socket.destroy();
+        socket.close().ignore();
       } else {
         winner = task;
         won.complete(socket);
@@ -886,18 +892,33 @@ Future<ConnectionTask<Socket>> _connectToPublicAddress(
     for (final task in attempts) {
       task.cancel();
     }
+    // Ends the handshake as a HandshakeException, after which `dart:io`
+    // closes the connection. Closing it here instead would leave the
+    // handshake's future waiting for good.
+    handshaking?.shutdown(SocketDirection.receive);
   }
 
   Future<Socket> secured() async {
-    final socket = await won.future;
+    final raw = await won.future;
     for (final task in attempts) {
       if (!identical(task, winner)) task.cancel();
     }
-    if (!url.isScheme('https')) return socket;
+    if (!url.isScheme('https')) return SocketOverRawSocket.plain(raw);
+    handshaking = raw;
     try {
-      return await SecureSocket.secure(socket, host: host, context: trusted);
+      final secure = await RawSecureSocket.secure(
+        raw,
+        host: host,
+        context: trusted,
+      );
+      return SocketOverRawSocket.secure(secure, connection: raw);
     } on TlsException catch (e) {
       throw NotConnected(host, 'TLS: ${e.message}');
+    } on SocketException catch (e) {
+      // The site dropped the connection mid-handshake: still nothing sent.
+      throw NotConnected(host, 'TLS: ${e.message}');
+    } finally {
+      handshaking = null;
     }
   }
 

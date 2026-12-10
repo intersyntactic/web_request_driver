@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -240,6 +242,15 @@ void main() {
       expect(utf8.decode(r.body!), 'over tls');
     });
 
+    test('closes the connection after a request', () async {
+      await fetch('good.test');
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (secure.connectionsInfo().total > 0) {
+        if (DateTime.now().isAfter(deadline)) fail('connection still open');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+
     test(
       'refuses a certificate for another name at the same address',
       () async {
@@ -286,8 +297,166 @@ void main() {
         throwsA(notConnectedBy('timed out')),
       );
     });
+
+    // `dart:io` gives no way to close a socket mid-handshake once
+    // SecureSocket.secure has it, so a site that never answers would keep
+    // one of the driver's descriptors for as long as it likes.
+    test('closes the connection when TLS never finishes', () async {
+      final tarpit = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final held = <Socket>[];
+      final driverClosed = Completer<void>();
+      tarpit.listen((socket) {
+        held.add(socket);
+        void closed() {
+          if (!driverClosed.isCompleted) driverClosed.complete();
+        }
+
+        socket.listen((_) {}, onDone: closed, onError: (_) => closed());
+      });
+      addTearDown(() async {
+        for (final socket in held) {
+          socket.destroy();
+        }
+        await tarpit.close();
+      });
+      await expectLater(
+        httpCall(
+          OutgoingGet(Uri.parse('https://good.test:${tarpit.port}/')),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isNotPublic: (_) => false,
+          trusted: trusted,
+          quiet: const Duration(seconds: 1),
+        ),
+        throwsA(notConnectedBy('timed out')),
+      );
+      await driverClosed.future.timeout(const Duration(seconds: 2));
+    });
+
+    test('carries a body larger than one socket write each way', () async {
+      final large = String.fromCharCodes(
+        List.generate(4 << 20, (i) => 32 + i * 7 % 95),
+      );
+      final echo = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain(certificates.leafCertificate)
+          ..usePrivateKey(certificates.leafKey),
+      );
+      addTearDown(() => echo.close(force: true));
+      echo.listen((r) async {
+        final got = BytesBuilder(copy: false);
+        await r.forEach(got.add);
+        r.response.add(got.takeBytes());
+        await r.response.close();
+      });
+      final r = await httpCall(
+        OutgoingChange(
+          ChangingMethod.post,
+          Uri.parse('https://good.test:${echo.port}/'),
+          body: RequestBody(large, ContentType.json),
+        ),
+        16 << 20,
+        lookUp: resolvingTo(['127.0.0.1']),
+        isNotPublic: (_) => false,
+        trusted: trusted,
+      );
+      expect(r.status, 200);
+      expect(r.body, utf8.encode(large));
+    });
+
+    // TLS holds back closing the connection while it still has bytes to
+    // send, so a site that stops reading an upload would keep it.
+    test('closes the connection when the site stops reading', () async {
+      final stalled = await RawSecureServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain(certificates.leafCertificate)
+          ..usePrivateKey(certificates.leafKey),
+      );
+      final held = <RawSecureSocket>[];
+      stalled.listen((socket) => held.add(socket..readEventsEnabled = false));
+      addTearDown(() async {
+        for (final socket in held) {
+          socket.close().ignore();
+        }
+        await stalled.close();
+      });
+      await expectLater(
+        httpCall(
+          OutgoingChange(
+            ChangingMethod.post,
+            Uri.parse('https://good.test:${stalled.port}/'),
+            body: RequestBody('x' * (32 << 20), ContentType.json),
+          ),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isNotPublic: (_) => false,
+          trusted: trusted,
+          quiet: const Duration(seconds: 1),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+      // Asked of the operating system, not of the site: reading would drain
+      // the upload, and then TLS would close the connection by itself.
+      expect(held, hasLength(1));
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (await _openConnectionsTo(stalled.port) > 0) {
+        if (DateTime.now().isAfter(deadline)) fail('connection still open');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    });
+
+    test('says nothing was sent when the site resets during TLS', () async {
+      final resetting = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      resetting.listen((socket) {
+        socket
+          ..setRawOption(
+            RawSocketOption(
+              RawSocketOption.levelSocket,
+              _soLinger,
+              // struct linger: on, for zero seconds.
+              Uint8List(8)..[0] = 1,
+            ),
+          )
+          ..destroy();
+      });
+      addTearDown(resetting.close);
+      await expectLater(
+        httpCall(
+          OutgoingGet(Uri.parse('https://good.test:${resetting.port}/')),
+          1 << 20,
+          lookUp: resolvingTo(['127.0.0.1']),
+          isNotPublic: (_) => false,
+          trusted: trusted,
+          quiet: const Duration(seconds: 1),
+        ),
+        throwsA(isA<NotConnected>()),
+      );
+    });
   });
 }
+
+/// How many of this process's TCP connections lead to [port] on loopback,
+/// where this process also listens on [port]. lsof answers the same when it
+/// sees no connection and when it sees nothing at all, so the listener has
+/// to show before a zero counts.
+Future<int> _openConnectionsTo(int port) async {
+  final r = await Process.run('lsof', ['-nP', '-a', '-p', '$pid', '-iTCP']);
+  final lines = '${r.stdout}'.split('\n');
+  if (!lines.any((line) => line.contains(':$port (LISTEN)'))) {
+    fail('lsof did not see this process listen on $port: ${r.stderr}');
+  }
+  return lines.where((line) => line.contains('->127.0.0.1:$port ')).length;
+}
+
+/// `SO_LINGER`, which with a zero timeout makes a close send a reset.
+final _soLinger = Platform.isMacOS ? 0x80 : 13;
 
 /// A [NotConnected] whose reason starts with [why].
 Matcher notConnectedBy(String why) =>
