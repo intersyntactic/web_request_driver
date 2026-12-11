@@ -2,12 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_logbook/is_logbook.dart';
 import 'package:is_logbook/service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_shapes/is_shapes.dart' show EntryId;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
@@ -86,7 +89,11 @@ void main() {
 
   /// The trajectory, the loop's proposal of [program] on [input], and the
   /// airlock's allow of it, in order on one chain. Returns the proposal.
-  Future<ObjectId> allowed<I, O>(Program<I, O> program, I input) async {
+  Future<ObjectId> allowed<I, O extends Object>(
+    Program<I, O> program,
+    I input, {
+    ResponseBodyRule keeps = const KeepsWholeBody(),
+  }) async {
     final trajectory = await write(
       'users-assigned-to-trajectory',
       utf8.encode(
@@ -99,7 +106,7 @@ void main() {
       utf8.encode(program.proposal(input, at: ProposedForTheModelCall.at(0))),
       after: trajectory,
     );
-    final allow = decided(program, input, previous: trajectory);
+    final allow = decided(program, input, keeps: keeps, previous: trajectory);
     expect(allow.proposed, EntryId.parse(proposal.hex));
     await write(AirlockDecisionOnAction.kind, allow.body);
     return proposal;
@@ -107,7 +114,7 @@ void main() {
 
   /// Runs the take loop until the first outcome lands, and returns it read
   /// back with what the driver logged.
-  Future<({EntryId proposed, Object? result, Entry outcome})> takeOne(
+  Future<({EntryId proposed, JsonValue result, Entry outcome})> takeOne(
     FakeSite site,
   ) async {
     final logged = <String>[];
@@ -190,6 +197,35 @@ void main() {
     final serving = await firstOf(Kind.driverProcessServing)
         .timeout(const Duration(seconds: 5));
     expect(DriverProcessServing.fromEntryBody(serving.body).run, run);
+  });
+
+  test('records only the fields a fetch\'s grant keeps', () async {
+    await allowed(
+      Program.fetch,
+      WebFetch(
+        api,
+        path: WebPath.parse('/me/drive')!,
+        signIn: cam,
+        keep: BodyToKeep.text,
+      ),
+      keeps: KeepsJsonFields(
+        JsonFieldsToKeep.of({JsonFieldName.parse('id')!: const KeptScalar()})!,
+      ),
+    );
+    final taken = await takeOne(
+      (method, url, headers, body, maxBytes) => answering(
+        200,
+        '{"id":"drive-1","@microsoft.graph.downloadUrl":"https://dl.example/x"}',
+        method,
+        url,
+        headers,
+      ),
+    );
+
+    final out = Program.fetch.outcomeFromJson(taken.result);
+    final response = (out as Ran<WebResponse>).output as SuccessfulResponse;
+    expect(jsonDecode((response.body as TextBody).text), {'id': 'drive-1'});
+    expect(utf8.decode(taken.outcome.body), isNot(contains('dl.example')));
   });
 
   test('takes allowed web requests and sends them in order, stopping at '

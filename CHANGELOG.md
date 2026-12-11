@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.18.0
+
+On is_web_request_vocabulary 0.7.0, is_outcome_vocabulary 0.3.0
+(checked_json 0.6.0), is_web_address_vocabulary 0.3.0, is_airlock_api
+0.39.0, is_logbook_format 0.5.2, is_driver_unit_take_loop 0.3.3,
+is_driver_version_check 0.5.0 and is_logbook_client 0.12.0. A
+0.17 driver and a 0.7 grant refuse each other, so this driver goes live
+with the airlock that writes 0.7 grants.
+
+- `bin/stopped.dart` is now is_driver_unit_take_loop ^0.3.3's
+  `driver_process_stopped` main, the same stop hook 0.17.0 ships on 0.2.3.
+- Both ways in apply the grant's body rule: a request over the socket,
+  and an allow taken from the logbook.
+- Under `KeepsJsonFields` the created id is read from the fields kept, so
+  it comes back only when the grant names the sign-in's `created` field.
+
+- A grant says what of a 2xx body comes back. Under `KeepsWholeBody` the
+  body is kept as the request asked, as before. Under `KeepsJsonFields`
+  the driver hands the body to `KeepsJsonFields.keepFrom` and keeps what
+  it returns: a `TextBody` holding only the named fields, or a
+  `BodyNotKept` (`BodyNotJson`, `BodyDoesNotFitFields`) with the status
+  still answered and no created id. So a Microsoft Graph listing's
+  pre-signed download links never leave the driver. A non-2xx answer is
+  read as before.
+- A refused redirect is a `HopRefused(why, to: site)` or a
+  `NoHop(why)`; the reasons keep their names on the wire.
+- An outcome whose finished steps are unknown is written with no `done`
+  key, where 0.17 wrote `done: null`.
+
 ## 0.17.0
 
 On is_web_request_vocabulary 0.5.0, is_web_address_vocabulary 0.2.0 and

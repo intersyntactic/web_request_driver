@@ -44,9 +44,20 @@ UnsuccessfulResponse unsuccessful(Outcome<WebResponse> out) =>
 RedirectNotFollowedResponse notFollowed(Outcome<WebResponse> out) =>
     (out as Ran<WebResponse>).output as RedirectNotFollowedResponse;
 
-/// Why [out]'s redirect was not followed.
-WhyNotFollowed whyNotFollowed(Outcome<WebResponse> out) =>
-    notFollowed(out).notFollowed.why;
+/// Why [out]'s redirect was not followed: a [WhyHopRefused] or a [WhyNoHop].
+Enum whyNotFollowed(Outcome<WebResponse> out) =>
+    switch (notFollowed(out).notFollowed) {
+      HopRefused(:final why) => why,
+      NoHop(:final why) => why,
+    };
+
+/// A [RedirectsTo] [sites], each of which the test means to be https.
+RedirectsTo? redirectsToOrigins(Iterable<Origin> sites) =>
+    RedirectsTo.of(sites.map((site) => HttpsOrigin.of(site)!));
+
+/// The site [out]'s refused hop pointed at, which the test means it to be.
+Origin hopRefusedTo(Outcome<WebResponse> out) =>
+    (notFollowed(out).notFollowed as HopRefused).to;
 
 void main() {
   late List<Call> calls;
@@ -441,6 +452,7 @@ void main() {
       BodyToKeep keep = BodyToKeep.text,
       RedirectRule? redirects,
       SignIn? signIn,
+      ResponseBodyRule keeps = const KeepsWholeBody(),
     }) => granted(
       ProposedRequest.get(
         api,
@@ -449,6 +461,7 @@ void main() {
         keep: keep,
       ),
       redirects ?? staysOnApi,
+      keeps: keeps,
     );
 
     HttpResult redirect(String to) => answer(302, '', Uri.parse(to));
@@ -459,9 +472,8 @@ void main() {
     StoppedPartway<WebResponse> partway(Outcome<WebResponse> out) =>
         out as StoppedPartway<WebResponse>;
 
-    /// [out]'s unfollowed redirect, and why.
-    WhyNotFollowed whyNot(Outcome<WebResponse> out) =>
-        notFollowed(out).notFollowed.why;
+    /// Why [out]'s redirect was not followed.
+    Enum whyNot(Outcome<WebResponse> out) => whyNotFollowed(out);
 
     setUp(() {
       site = {};
@@ -579,9 +591,144 @@ void main() {
       expect(r.body, isA<NoBody>());
     });
 
+    group('a grant that keeps only named JSON fields', () {
+      JsonFieldName name(String raw) => JsonFieldName.parse(raw)!;
+
+      /// Each listed item's id and name, as a drive listing grant names them.
+      final idAndName = KeepsJsonFields(
+        JsonFieldsToKeep.of({
+          name('value'): JsonFieldsToKeep.of({
+            name('id'): const KeptScalar(),
+            name('name'): const KeptScalar(),
+          })!,
+        })!,
+      );
+
+      // Shaped as a Microsoft Graph drive listing: the annotations carry
+      // pre-signed links that work without a sign-in.
+      final listing = jsonEncode({
+        '@odata.context': 'https://api.example/\$metadata#items',
+        'value': [
+          {
+            'id': '01',
+            'name': 'a.txt',
+            '@microsoft.graph.downloadUrl': 'https://dl.example/a?SECRET',
+            '@microsoft.graph.downloadUrlNoAuth': 'https://dl.example/a?SECRET',
+            'name@odata.type': 'SECRET',
+            'size': 3,
+          },
+        ],
+      });
+
+      test('keeps only the named fields of a 2xx body', () async {
+        site['GET https://api.example/a'] = answer(200, listing);
+        final r = await ran(
+          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        final text = (r.body as TextBody).text;
+        expect(jsonDecode(text), {
+          'value': [
+            {'id': '01', 'name': 'a.txt'},
+          ],
+        });
+        expect(text, isNot(contains('SECRET')));
+        expect(text, isNot(contains('@')));
+      });
+
+      test('reads the created id only from a field the grant keeps', () async {
+        final describing = Credential.parse(
+          jsonEncode({
+            'kind': 'bearer-token',
+            'token': 't0ken',
+            'origins': ['$api'],
+            'created': 'id',
+          }),
+        );
+        final web = await startDriver(
+          {bot: describing},
+          log: log.add,
+          http: (method, url, headers, body, maxBytes) async =>
+              answer(200, '{"id":"/made/1","value":[{"id":"01"}]}'),
+        );
+        final withoutId = await ran(
+          web.carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        expect(withoutId.created, isNull);
+        expect(log.join('\n'), isNot(contains('/made/1')));
+        final naming = KeepsJsonFields(
+          JsonFieldsToKeep.of({name('id'): const KeptScalar()})!,
+        );
+        final withId = await ran(
+          web.carryOutWebRequest(get('/a', keeps: naming)),
+        );
+        expect(withId.created, CreatedId.parse('/made/1'));
+      });
+
+      test('keeps only the named fields after following a redirect', () async {
+        site['GET https://api.example/a'] = redirect('https://api.example/b');
+        site['GET https://api.example/b'] = answer(200, listing);
+        final r = await ran(
+          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        expect(r.redirects, [api]);
+        expect((r.body as TextBody).text, isNot(contains('SECRET')));
+      });
+
+      test('withholds a body that is not JSON, keeping the status', () async {
+        site['GET https://api.example/a'] = answer(200, 'SECRET, not JSON');
+        final r = await ran(
+          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        expect(r.status.code, 200);
+        expect(r.body, isA<BodyNotJson>());
+      });
+
+      test('withholds JSON behind a byte order mark', () async {
+        site['GET https://api.example/a'] = (
+          status: 200,
+          body: Uint8List.fromList([0xef, 0xbb, 0xbf, ...utf8.encode(listing)]),
+          location: null,
+        );
+        final r = await ran(
+          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        expect(r.body, isA<BodyNotJson>());
+      });
+
+      test('withholds a named number too large to write back', () async {
+        site['GET https://api.example/a'] = answer(
+          200,
+          '{"value":[{"id":1e400,"name":"SECRET"}]}',
+        );
+        final r = await ran(
+          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        expect(r.body, isA<BodyDoesNotFitFields>());
+      });
+
+      test('withholds a named field holding an object', () async {
+        site['GET https://api.example/a'] = answer(
+          200,
+          '{"value":[{"id":{"token":"SECRET"}}]}',
+        );
+        final r = await ran(
+          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+        );
+        expect(r.body, isA<BodyDoesNotFitFields>());
+      });
+
+      test('reads a non-2xx answer as before', () async {
+        site['GET https://api.example/a'] = answer(500, 'error page');
+        final out = await (await reading()).carryOutWebRequest(
+          get('/a', keeps: idAndName),
+        );
+        expect(unsuccessful(out).status.code, 500);
+      });
+    });
+
     group('a redirect to one named download site', () {
       final download = Origin.parse('https://download.example')!;
-      final toDownload = RedirectsTo.of([download])!;
+      final toDownload = redirectsToOrigins([download])!;
 
       test('follows one hop there, query and all, without the secret, '
           'recording the site', () async {
@@ -624,8 +771,8 @@ void main() {
         final out = await (await reading()).carryOutWebRequest(
           get('/a', redirects: toDownload),
         );
-        expect(whyNot(out), WhyNotFollowed.otherOrigin);
-        expect(notFollowed(out).notFollowed.to, files);
+        expect(whyNot(out), WhyHopRefused.otherOrigin);
+        expect(hopRefusedTo(out), files);
         expect(calls.where((c) => c.url.host == 'files.example'), isEmpty);
       });
 
@@ -634,7 +781,7 @@ void main() {
         site['GET https://files.example/f'] = answer(200, 'f');
         final r = await ran(
           (await reading()).carryOutWebRequest(
-            get('/a', redirects: RedirectsTo.of([download, files])!),
+            get('/a', redirects: redirectsToOrigins([download, files])!),
           ),
         );
         expect((r.body as TextBody).text, 'f');
@@ -701,7 +848,7 @@ void main() {
         final out = await (await reading()).carryOutWebRequest(
           get('/a', redirects: toDownload),
         );
-        expect(whyNot(out), WhyNotFollowed.tooManyRedirects);
+        expect(whyNot(out), WhyHopRefused.tooManyRedirects);
         expect(notFollowed(out).redirects, [download]);
       });
     });
@@ -720,8 +867,13 @@ void main() {
       // The redirect itself is the answer.
       final r = notFollowed(out);
       expect(r.status.code, 302);
-      expect(r.notFollowed.why, WhyNotFollowed.otherOrigin);
-      expect(r.notFollowed.to, Origin.parse('https://evil.example'));
+      expect(
+        r.notFollowed,
+        HopRefused(
+          WhyHopRefused.otherOrigin,
+          to: Origin.parse('https://evil.example')!,
+        ),
+      );
       expect(r.redirects, isEmpty);
       expect(calls.where((c) => c.url.host == 'evil.example'), isEmpty);
     });
@@ -729,7 +881,7 @@ void main() {
     test('answers a redirect that names no address', () async {
       site['GET https://api.example/a'] = answer(302, '');
       final out = await (await reading()).carryOutWebRequest(get('/a'));
-      expect(whyNot(out), WhyNotFollowed.noLocation);
+      expect(whyNot(out), WhyNoHop.noLocation);
     });
 
     test('follows no redirect a grant does not name', () async {
@@ -737,7 +889,7 @@ void main() {
       final out = await (await reading()).carryOutWebRequest(
         get('/a', redirects: const FollowsNoRedirect()),
       );
-      expect(whyNot(out), WhyNotFollowed.noRedirectGranted);
+      expect(whyNot(out), WhyHopRefused.noRedirectGranted);
       expect(calls.where((c) => c.url.path == '/b'), isEmpty);
     });
 
@@ -753,7 +905,7 @@ void main() {
       site['GET https://api.example/e'] = answer(200, 'too far');
       final out = await (await reading()).carryOutWebRequest(get('/a'));
       // Three hops were followed before the fourth answer arrived.
-      expect(whyNot(out), WhyNotFollowed.tooManyRedirects);
+      expect(whyNot(out), WhyHopRefused.tooManyRedirects);
       expect(notFollowed(out).redirects, hasLength(3));
     });
 
@@ -783,7 +935,7 @@ void main() {
         },
       );
       final out = await d.carryOutWebRequest(get('/in/a'));
-      expect(whyNot(out), WhyNotFollowed.outsideSignInPins);
+      expect(whyNot(out), WhyHopRefused.outsideSignInPins);
       expect(calls.where((c) => c.url.path == '/out/x'), isEmpty);
     });
 
@@ -819,8 +971,8 @@ void main() {
         );
         final out = await (await reading(notPublicHosts: {'router.example'}))
             .carryOutWebRequest(unsigned('/a'));
-        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
-        expect(notFollowed(out).notFollowed.to, router);
+        expect(whyNot(out), WhyHopRefused.notPublicAddress);
+        expect(hopRefusedTo(out), router);
         expect(notFollowed(out).status.code, 302);
         expect(notFollowed(out).redirects, isEmpty);
         expect(refused, [Uri.parse('http://router.example/admin')]);
@@ -879,7 +1031,7 @@ void main() {
         site['GET https://cdn.example/f'] = redirect('http://router.example/');
         final out = await (await reading(notPublicHosts: {'router.example'}))
             .carryOutWebRequest(unsigned('/a'));
-        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
+        expect(whyNot(out), WhyHopRefused.notPublicAddress);
         expect(notFollowed(out).redirects, [cdn]);
       });
 
@@ -893,12 +1045,12 @@ void main() {
             .carryOutWebRequest(
               get(
                 '/a',
-                redirects: RedirectsTo.of([
+                redirects: redirectsToOrigins([
                   Origin.parse('https://download.example')!,
                 ])!,
               ),
             );
-        expect(whyNot(out), WhyNotFollowed.notPublicAddress);
+        expect(whyNot(out), WhyHopRefused.notPublicAddress);
         expect(refused, [Uri.parse('https://download.example/f')]);
       });
 
@@ -911,7 +1063,9 @@ void main() {
           (await reading()).carryOutWebRequest(
             get(
               '/a',
-              redirects: RedirectsTo.of([Origin.parse('https://127.0.0.1')!])!,
+              redirects: redirectsToOrigins([
+                Origin.parse('https://127.0.0.1')!,
+              ])!,
             ),
           ),
         );
@@ -956,7 +1110,7 @@ void main() {
           '/v1.0/drives/d/items/i/raw?sig=SECRET',
         );
         final out = await underDrive();
-        expect(whyNot(out), WhyNotFollowed.carriesQueryFragmentOrCredentials);
+        expect(whyNot(out), WhyHopRefused.carriesQueryFragmentOrCredentials);
         expect(log.join('\n'), isNot(contains('SECRET')));
         expectNeverCalled('/v1.0/drives/d/items/i/raw');
       });
@@ -966,8 +1120,8 @@ void main() {
           '/v1.0/drives/other/x',
         );
         final out = await underDrive();
-        expect(whyNot(out), WhyNotFollowed.outsidePrefix);
-        expect(notFollowed(out).notFollowed.to, api);
+        expect(whyNot(out), WhyHopRefused.outsidePrefix);
+        expect(hopRefusedTo(out), api);
         expectNeverCalled('/v1.0/drives/other/x');
       });
 
@@ -984,7 +1138,7 @@ void main() {
         site['GET https://api.example$content'] = redirect(
           '/v1.0/drives/d/%252e%252e/x',
         );
-        expect(whyNot(await underDrive()), WhyNotFollowed.pathNotCheckable);
+        expect(whyNot(await underDrive()), WhyHopRefused.pathNotCheckable);
         expectNeverCalled('/v1.0/drives/d/%252e%252e/x');
       });
 
@@ -992,7 +1146,7 @@ void main() {
         site['GET https://api.example$content'] = redirect(
           'https://files.example/f',
         );
-        expect(whyNot(await underDrive()), WhyNotFollowed.otherOrigin);
+        expect(whyNot(await underDrive()), WhyHopRefused.otherOrigin);
         expect(calls.where((c) => c.url.host == 'files.example'), isEmpty);
       });
 
@@ -1014,7 +1168,7 @@ void main() {
         site['GET https://api.example$content'] = redirect(
           'https://api.example',
         );
-        expect(whyNot(await underDrive()), WhyNotFollowed.outsidePrefix);
+        expect(whyNot(await underDrive()), WhyHopRefused.outsidePrefix);
       });
     });
 
@@ -1036,7 +1190,7 @@ void main() {
       );
       final r = notFollowed(out);
       expect(r.status.code, 303);
-      expect(r.notFollowed.why, WhyNotFollowed.notAGet);
+      expect(whyNot(out), WhyHopRefused.notAGet);
       expect(r.redirects, isEmpty);
       expect(calls.where((c) => c.url.host == 'files.example'), isEmpty);
     });
@@ -1052,7 +1206,7 @@ void main() {
       await (await reading()).carryOutWebRequest(
         get(
           '/a',
-          redirects: RedirectsTo.of([
+          redirects: redirectsToOrigins([
             Origin.parse('https://download.example')!,
           ])!,
         ),
@@ -1070,7 +1224,7 @@ void main() {
       final out = await (await reading()).carryOutWebRequest(
         get(
           '/a',
-          redirects: RedirectsTo.of([
+          redirects: redirectsToOrigins([
             Origin.parse('https://download.example')!,
           ])!,
         ),
@@ -1393,7 +1547,7 @@ void main() {
           RedirectsStayUnder(AddressPrefix.of(graph, wholeSite)),
         ),
       );
-      expect(whyNotFollowed(out), WhyNotFollowed.outsideSignInPins);
+      expect(whyNotFollowed(out), WhyHopRefused.outsideSignInPins);
       expect(calls.where((c) => c.url.path == '/v27.0/999/x'), isEmpty);
     });
 
@@ -1406,7 +1560,7 @@ void main() {
       );
       site['GET https://cdn.example/any/where?sig=1'] = answer(200, 'image');
       final out = await (await sending()).carryOutWebRequest(
-        read('/v27.0/123/media', RedirectsTo.of([cdn])!),
+        read('/v27.0/123/media', redirectsToOrigins([cdn])!),
       );
       expect(successful(out).redirects, [cdn]);
       expect(calls.last.headers, isNot(contains('authorization')));

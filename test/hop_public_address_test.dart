@@ -98,14 +98,28 @@ void main() {
   test('refuses a hop to a literal address that is not public, '
       'connecting to nothing', () async {
     final out = await driver.carryOutWebRequest(fetching('/literal'));
-    expect(notFollowed(out).notFollowed.why, WhyNotFollowed.notPublicAddress);
+    expect(
+      notFollowed(out).notFollowed,
+      isA<HopRefused>().having(
+        (r) => r.why,
+        'why',
+        WhyHopRefused.notPublicAddress,
+      ),
+    );
     expect(accepted, 0);
   });
 
   test('refuses a hop to a name resolving to no public address, '
       'connecting to nothing', () async {
     final out = await driver.carryOutWebRequest(fetching('/named'));
-    expect(notFollowed(out).notFollowed.why, WhyNotFollowed.notPublicAddress);
+    expect(
+      notFollowed(out).notFollowed,
+      isA<HopRefused>().having(
+        (r) => r.why,
+        'why',
+        WhyHopRefused.notPublicAddress,
+      ),
+    );
     expect(accepted, 0);
   });
 }
