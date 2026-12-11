@@ -4,12 +4,12 @@
 
 On is_web_request_vocabulary 0.7.0, is_outcome_vocabulary 0.3.0
 (checked_json 0.6.0), is_web_address_vocabulary 0.3.0, is_airlock_api
-0.38.0, is_logbook_format 0.5.2, is_driver_unit_take_loop 0.3.2,
+0.39.0, is_logbook_format 0.5.2, is_driver_unit_take_loop 0.3.3,
 is_driver_version_check 0.5.0 and is_logbook_client 0.12.0. A
 0.17 driver and a 0.7 grant refuse each other, so this driver goes live
 with the airlock that writes 0.7 grants.
 
-- `bin/stopped.dart` is now is_driver_unit_take_loop ^0.3.2's
+- `bin/stopped.dart` is now is_driver_unit_take_loop ^0.3.3's
   `driver_process_stopped` main, the same stop hook 0.17.0 ships on 0.2.3.
 - Both ways in apply the grant's body rule: a request over the socket,
   and an allow taken from the logbook.
