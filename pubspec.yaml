@@ -15,7 +15,7 @@ executables:
 dependencies:
   is_airlock_api: ^0.41.0
   is_driver_unit_take_loop: ^0.3.3
-  is_driver_version_check: ^0.5.0
+  is_driver_version_check: ^0.6.0
   is_logbook_client: ^0.13.0
   is_logbook_format: ^0.6.0
   is_outcome_vocabulary: ^0.3.0
@@ -29,7 +29,7 @@ dev_dependencies:
   checked_json: ^0.6.0
   is_content_id: ^0.2.1
   is_conversation_vocabulary: ^0.11.0
-  is_logbook: ^0.10.0
+  is_logbook: ^0.13.0
   is_pool_user_vocabulary: ^0.2.0
   is_relative_path_vocabulary: ^0.2.1
   lints: ^6.1.0
@@ -41,3 +41,4 @@ dependency_overrides:
   is_airlock_api: 0.41.0
   is_logbook_format: ^0.6.0
   is_logbook_client: 0.13.0
+  is_driver_version_check: 0.6.0

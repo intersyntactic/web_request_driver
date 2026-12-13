@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_driver_version_check/is_driver_version_check.dart'
+    show DriverVersion;
 import 'package:is_logbook/is_logbook.dart';
 import 'package:is_logbook/service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
@@ -45,6 +47,14 @@ void main() {
   late LogbookReader reader;
   final asked = <({Method method, Uri url, Map<String, String> headers})>[];
 
+  // The version every connection's process reads as running, which the
+  // logbook is told to expect before any take.
+  final sha = 'a' * 40, digest = 'c' * 12;
+  final unit = 'intersyntactic-web-driver.service';
+  final running = DriverVersion.parse(
+    '0::/system.slice/system-version_${sha}_$digest.slice/$unit',
+  )!;
+
   setUp(() async {
     asked.clear();
     // Unix socket paths are short (about 104 bytes on macOS).
@@ -55,15 +65,25 @@ void main() {
         utf8.encode(
           '$user users-assigned-to-trajectory '
           'action-proposed-by-agent-loop airlock-decision-on-action take '
-          'outcome-of-proposed-action driver-process-serving\n'
-          'reads: $user *\n',
+          'outcome-of-proposed-action driver-process-serving '
+          'driver-version-expected\n'
+          'reads: $user *\n'
+          'driver: ${WebDriver.web.name} $user=$unit\n',
         ),
       ),
       File('${dir.path}/w.sock'),
       readSocket: File('${dir.path}/r.sock'),
+      // This test's own process stands in for the driver's, in its unit.
+      readDriverProcess: (_) =>
+          DriverProcessRead.of(const _ThisProcess(), running)!,
     );
     writer = LogbookWriter('${dir.path}/w.sock');
     reader = LogbookReader('${dir.path}/r.sock');
+    final expected = await writer.write(
+      Kind.parse('driver-version-expected')!,
+      utf8.encode('driver ${WebDriver.web.name}\nversion $sha-$digest\n'),
+    );
+    expect(expected, isA<Written>());
   });
 
   tearDown(() async {
@@ -269,4 +289,15 @@ bool _contains(List<int> haystack, List<int> needle) {
     if (j == needle.length) return true;
   }
   return false;
+}
+
+/// This test's own process, always running.
+final class _ThisProcess implements DriverProcess {
+  const _ThisProcess();
+
+  @override
+  ProcessLife life() => Alive(pid);
+
+  @override
+  void close() {}
 }
