@@ -19,6 +19,7 @@ import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_shapes/is_shapes.dart' show EntryId;
+import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart' show SignIn;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -43,6 +44,8 @@ Entry entryOf(Kind kind, List<int> body, {ObjectId? previous}) {
 Entry decisionEntry(Uint8List body) =>
     entryOf(Kind.airlockDecisionOnAction, body);
 
+/// The sign-in every reply in these tests goes as.
+final chat = SignIn.parse('chat-for-tests')!;
 final api = Origin.parse('https://api.example')!;
 final drive = WebPath.parse('/drive/items')!;
 final ok = ResponseStatus.parse(200)! as SuccessfulStatus;
@@ -77,7 +80,7 @@ final class AnswersInTurn implements CarriesOutWebRequests {
 void main() {
   final logged = <String>[];
   WebActionToTake? read(Entry entry) =>
-      WebActionToTake.read(entry, log: logged.add);
+      WebActionToTake.read(entry, replyingAs: {chat}, log: logged.add);
   setUp(logged.clear);
 
   group('reading a decision', () {
@@ -149,6 +152,29 @@ void main() {
         {'chat-for-tests'},
       );
       expect(logged, isEmpty);
+    });
+
+    test('a reply as a sign-in that names no created field is not taken, and '
+        'is logged', () {
+      final reply = decided(
+        Program.replyToOwnConversation,
+        ReplyContent(text: ReplyText.parse('Done.')!),
+      );
+      expect(
+        WebActionToTake.read(
+          decisionEntry(reply.body),
+          replyingAs: {},
+          log: logged.add,
+        ),
+        isNull,
+      );
+      expect(
+        logged.single,
+        contains(
+          'a reply as chat-for-tests, not taken: that sign-in names no '
+          'created field',
+        ),
+      );
     });
 
     test('an allowed reply with a pinned body is not taken, and is logged', () {
@@ -473,7 +499,7 @@ void main() {
     final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
     final me = UserId.parse(4242)!;
     final other = UserId.parse(4343)!;
-    final entries = WebRequestTakeEntries(run, me, logged.add);
+    final entries = WebRequestTakeEntries(run, me, logged.add, replyingAs: {});
 
     test('serves the web driver, as this run', () {
       final serving = entries.serving;

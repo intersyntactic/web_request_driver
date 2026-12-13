@@ -275,9 +275,14 @@ and the stop says nothing did: nothing was sent, or a 4xx refused it. A
 with no id may have posted, so the outcome stops partway, listing only
 the messages known to have posted. A 2xx with an id whose body then
 didn't read is named in the outcome's reason, never counted as posted.
-A reply with a pinned body, such as Slack's, is not taken: Slack can
-answer `"ok": false` for a message that may have posted, which a field
-read can't tell from a refusal. The airlock ends it at its valid-until.
+A reply is taken only as a sign-in that names `created`: naming it says
+that sign-in's service answers by this rule, so a reply as any other
+sign-in is refused before anything is sent, and never posts a first
+message it can't read back. A reply with a pinned body, such as Slack's,
+is not taken either: Slack answers 200 with `"ok": false` both for a
+refused message and, with `internal_error`, for one that may have posted,
+and no field read can tell them apart. The airlock ends each at its
+valid-until.
 
 An earlier process's take left without an outcome is
 recorded as one that may have run: a GET is not assumed safe to send twice.

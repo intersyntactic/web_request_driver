@@ -51,6 +51,7 @@ void main() {
                     ReplyContent(text: ReplyText.parse('one')!),
                   ).body,
                 ),
+                replyingAs: {chat},
                 log: (_) {},
               )!
               as ReplyToTake)
@@ -103,6 +104,7 @@ void main() {
     (201, '{"id":"f:XyZ-123"}', 'ran f:XyZ-123'),
     (200, '{}', 'may have posted'),
     (200, '{"id":""}', 'may have posted'),
+    (200, '{"id":"a b"}', 'may have posted'),
     (200, 'not json', 'may have posted'),
     (200, '', 'may have posted'),
   ]) {

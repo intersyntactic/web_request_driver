@@ -14,6 +14,7 @@ import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_shapes/is_shapes.dart' show EntryId;
+import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart' show SignIn;
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
     show UserId;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -36,10 +37,16 @@ sealed class WebActionToTake {
   /// is not a decision, is a deny, or is an allow to another driver, all of
   /// which are ordinary; also null, with why given to [log], when it is a
   /// decision that can't be read, or a reply this driver doesn't send: one
-  /// with a pinned body, or one through another driver. Those are never
-  /// taken, and the airlock ends them at their valid-until.
+  /// with a pinned body, one through another driver, or one under a web
+  /// address as a sign-in not in [replyingAs]. Those are never taken, and
+  /// the airlock ends them at their valid-until.
+  ///
+  /// [replyingAs] are the sign-ins whose service is read by the one rule a
+  /// reply under a web address is read by: a 4xx posted nothing, and a 2xx
+  /// posted the message its `created` field names.
   static WebActionToTake? read(
     Entry entry, {
+    required Set<SignIn> replyingAs,
     required void Function(String line) log,
   }) {
     if (entry.kind != Kind.airlockDecisionOnAction) return null;
@@ -66,11 +73,21 @@ sealed class WebActionToTake {
             ]);
           case AllowedReply(:final granted):
             switch (granted) {
+              // Sent as a sign-in that doesn't declare the rule, its answers
+              // could be misread as a refusal and the reply sent twice.
+              case GrantedReplyUnderWebAddress(:final asSignIn)
+                  when !replyingAs.contains(asSignIn):
+                log(
+                  'decision ${entry.proposed.hex}: a reply as $asSignIn, not '
+                  'taken: that sign-in names no created field to read what '
+                  'posted',
+                );
+                return null;
               case GrantedReplyUnderWebAddress():
                 return ReplyToTake(entry.proposed, granted);
-              // A pinned-body service such as Slack can answer 200 with
-              // ok:false for a message that may have posted, which the
-              // sign-in's created field can't tell from a refusal.
+              // A pinned-body service such as Slack answers 200 with ok:false
+              // both for a refused message and, with internal_error, for one
+              // that may have posted; no field read can tell them apart.
               case GrantedReplyWithPinnedBody():
                 log(
                   'decision ${entry.proposed.hex}: a pinned-body reply, not '
@@ -79,8 +96,8 @@ sealed class WebActionToTake {
                 return null;
               case GrantedReplyThroughDriver():
                 log(
-                  'decision ${entry.proposed.hex}: a reply through another '
-                  'driver, not the web driver\'s',
+                  'decision ${entry.proposed.hex}: a reply sent through a '
+                  'driver, which the web driver doesn\'t send',
                 );
                 return null;
             }
@@ -294,18 +311,27 @@ Future<Outcome<List<PostedMessage>>> postInOrder(
 /// process: [run] of the web driver's one unit, running as [user].
 final class WebRequestTakeEntries
     implements ReadsAndWritesTakeEntries<WebActionToTake, WebOutput> {
-  /// [log] gets why a decision couldn't be read, or wasn't taken.
-  WebRequestTakeEntries(UnitRun run, this.user, void Function(String line) log)
-    : _log = neverThrowing(log),
-      _serving = OtherDriverProcessServing.of(
-        WebDriver.web.name,
-        run,
-      )!; // the web driver is no program driver
+  /// [log] gets why a decision couldn't be read, or wasn't taken. A reply
+  /// under a web address is taken only as one of [replyingAs] (see
+  /// [WebActionToTake.read]).
+  WebRequestTakeEntries(
+    UnitRun run,
+    this.user,
+    void Function(String line) log, {
+    required Set<SignIn> replyingAs,
+  }) : _replyingAs = Set.unmodifiable(replyingAs),
+       _log = neverThrowing(log),
+       _serving = OtherDriverProcessServing.of(
+         WebDriver.web.name,
+         run,
+       )!; // the web driver is no program driver
 
   final OtherDriverProcessServing _serving;
 
   /// The user this process runs as, which every take names.
   final UserId user;
+
+  final Set<SignIn> _replyingAs;
 
   final void Function(String line) _log;
 
@@ -322,7 +348,7 @@ final class WebRequestTakeEntries
 
   @override
   WebActionToTake? allowed(Entry entry) =>
-      WebActionToTake.read(entry, log: _log);
+      WebActionToTake.read(entry, replyingAs: _replyingAs, log: _log);
 
   /// Never: a GET is not assumed safe to send twice, so an earlier
   /// process's unfinished take is recorded as one that may have run.

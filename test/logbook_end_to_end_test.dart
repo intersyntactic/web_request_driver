@@ -131,7 +131,7 @@ void main() {
   ) async {
     final logged = <String>[];
     final takeLoop = takeLoopOfAllowedWebActions(
-      entries: WebRequestTakeEntries(run, me, logged.add),
+      entries: WebRequestTakeEntries(run, me, logged.add, replyingAs: {chat}),
       subscribe: reader.subscribe,
       write: writer.write,
       web: WebRequestSender(signIns, http: callingFake(site)),
@@ -201,7 +201,12 @@ void main() {
     final take = (await reader.get(taken.outcome.previous!)) as GotEntry;
     expect(take.entry.kind, Kind.take);
     expect(
-      WebRequestTakeEntries(run, me, (_) {}).readTake(take.entry)!.byThisUnit,
+      WebRequestTakeEntries(
+        run,
+        me,
+        (_) {},
+        replyingAs: {},
+      ).readTake(take.entry)!.byThisUnit,
       isTrue,
     );
 
