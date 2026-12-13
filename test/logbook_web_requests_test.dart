@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show ReplyContent, ReplyText;
 import 'package:is_driver_version_check/is_driver_version_check.dart'
@@ -10,6 +11,7 @@ import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
+import 'package:is_shapes/is_shapes.dart' show EntryId;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -73,7 +75,9 @@ void main() {
 
   group('reading a decision', () {
     test('an allowed fetch is the GET the airlock granted, rule and all', () {
-      final rule = RedirectsTo.of([Origin.parse('https://files.example')!])!;
+      final rule = RedirectsTo.of([
+        HttpsOrigin.parse('https://files.example')!,
+      ])!;
       final allow = decided(
         Program.fetch,
         WebFetch(api, path: drive, keep: BodyToKeep.text),
@@ -145,12 +149,14 @@ void main() {
   });
 
   group('sending in order', () {
-    final one = GrantedRequest.under(post('/one'), const FollowsNoRedirect())!;
-    final two = GrantedRequest.under(post('/two'), const FollowsNoRedirect())!;
-    final three = GrantedRequest.under(
-      post('/three'),
+    GrantedRequest posted(String path) => GrantedRequest.under(
+      post(path),
       const FollowsNoRedirect(),
+      keeps: const KeepsWholeBody(),
     )!;
+    final one = posted('/one');
+    final two = posted('/two');
+    final three = posted('/three');
     final createdOne = SuccessfulResponse(created);
     final createdTwo = SuccessfulResponse(ok);
 
@@ -194,7 +200,7 @@ void main() {
     test('stops at a redirect not followed, it included', () async {
       final notFollowed = RedirectNotFollowedResponse(
         moved,
-        const RedirectNotFollowed(WhyNotFollowed.noLocation),
+        const NoHop(WhyNoHop.noLocation),
       );
       final web = AnswersInTurn([Ran(notFollowed)]);
       final out = await sendInOrder(web, [one, two]);
@@ -275,6 +281,7 @@ void main() {
         GrantedRequest.under(
           ProposedRequest.get(api),
           const FollowsNoRedirect(),
+          keeps: const KeepsWholeBody(),
         )!,
       );
       expect(entries.onlyReads(fetch), isFalse);
@@ -287,6 +294,7 @@ void main() {
         GrantedRequest.under(
           ProposedRequest.get(api),
           const FollowsNoRedirect(),
+          keeps: const KeepsWholeBody(),
         )!,
       );
       final response = SuccessfulResponse(ok, body: const TextBody('hi'));

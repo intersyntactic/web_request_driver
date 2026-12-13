@@ -7,6 +7,7 @@ import 'package:is_driver_version_check/is_driver_version_check.dart'
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_shapes/is_shapes.dart' show EntryId;
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
     show UserId;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -131,15 +132,17 @@ final class SentInOrder extends WebOutput {
   Object? toJson() => [for (final r in responses) encodeWebResponse(r)];
 }
 
-Outcome<B> _mapped<A, B>(Outcome<A> outcome, B Function(A output) to) =>
-    switch (outcome) {
-      Ran(:final output) => Ran(to(output)),
-      NothingRan() => outcome,
-      StoppedPartway(:final why, :final done) => StoppedPartway(
-        why: why,
-        done: done == null ? null : to(done),
-      ),
-    };
+Outcome<B> _mapped<A extends Object, B extends Object>(
+  Outcome<A> outcome,
+  B Function(A output) to,
+) => switch (outcome) {
+  Ran(:final output) => Ran(to(output)),
+  NothingRan() => outcome,
+  StoppedPartway(:final why, :final done) => StoppedPartway(
+    why: why,
+    done: done == null ? null : to(done),
+  ),
+};
 
 /// Exactly [requests], in order, through [web], stopping at the first that
 /// doesn't succeed: [NothingRan] when the first sent nothing, and otherwise

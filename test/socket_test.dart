@@ -178,6 +178,7 @@ void main() {
     'method': 'get',
     'path': '',
     'redirects': {'rule': 'none'},
+    'keeps': {'rule': 'wholeBody'},
     ...change,
   };
 
@@ -215,6 +216,45 @@ void main() {
     expect(answer, startsWith(nothingRan));
     expect(answer, contains('redirects: missing'));
     expect(sent, isEmpty);
+  });
+
+  // A grant with no body rule is refused rather than read as keeping all.
+  test('refuses a request carrying no body rule', () async {
+    await start();
+    final answer = await raw(jsonEncode(wire()..remove('keeps')));
+    expect(answer, startsWith(nothingRan));
+    expect(answer, contains('keeps: missing'));
+    expect(sent, isEmpty);
+  });
+
+  // The answer names what it made (`id`); a grant keeping only another
+  // field must withhold it, as the logbook path does.
+  test('applies a grant that keeps only named JSON fields', () async {
+    await start();
+    final out = await CallerOverSocket(socket).carryOutWebRequest(
+      granted(
+        ProposedRequest.get(
+          api,
+          path: WebPath.parse('/v3/things')!,
+          signIn: bot,
+          keep: BodyToKeep.text,
+        ),
+        RedirectsStayUnder(AddressPrefix.of(api, wholeSite)),
+        keeps: KeepsJsonFields(
+          JsonFieldsToKeep.of({
+            JsonFieldName.parse('name')!: const KeptScalar(),
+          })!,
+        ),
+      ),
+    );
+    final answer = (out as Ran<WebResponse>).output as SuccessfulResponse;
+    expect(answer.created, isNull);
+    expect(
+      answer.body,
+      isNot(
+        isA<TextBody>().having((b) => b.text, 'text', contains('/v3/things')),
+      ),
+    );
   });
 
   test('refuses a request whose path its grant does not cover', () async {
@@ -282,7 +322,7 @@ void main() {
     final answer = await rawBytes([
       ...utf8.encode(
         '{"origin":"https://api.example","method":"post","path":"",'
-        '"redirects":{"rule":"none"},'
+        '"redirects":{"rule":"none"},"keeps":{"rule":"wholeBody"},'
         '"body":{"contentType":"text/plain","text":"',
       ),
       0xff,

@@ -37,11 +37,11 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:is_airlock_api/is_airlock_api.dart'
-    show DriverName, UnitRun, WebDriver;
+import 'package:is_airlock_api/is_airlock_api.dart' show UnitRun, WebDriver;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show ServingRefused;
 import 'package:is_logbook_client/is_logbook_client.dart';
+import 'package:is_logbook_format/is_logbook_format.dart' show DriverName;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 

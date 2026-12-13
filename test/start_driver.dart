@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:checked_json/checked_json.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
@@ -22,9 +23,13 @@ GrantedRequest grantedWholeSite(ProposedRequest proposed) => granted(
   RedirectsStayUnder(AddressPrefix.of(proposed.origin, wholeSite)),
 );
 
-/// [proposed] granted under [rule], which the test means to be valid.
-GrantedRequest granted(ProposedRequest proposed, RedirectRule rule) =>
-    GrantedRequest.under(proposed, rule)!;
+/// [proposed] granted under [rule], keeping what [keeps] lets through,
+/// which the test means to be valid.
+GrantedRequest granted(
+  ProposedRequest proposed,
+  RedirectRule rule, {
+  ResponseBodyRule keeps = const KeepsWholeBody(),
+}) => GrantedRequest.under(proposed, rule, keeps: keeps)!;
 
 /// A Unix socket in a folder of its own, removed when the test ends. A
 /// Unix socket's path is short on macOS, so not under the test's own temp
@@ -55,7 +60,10 @@ final class CallerOverSocket implements CarriesOutWebRequests {
       await s.close();
       final answer = await utf8.decoder.bind(s).join();
       if (answer.isEmpty) throw const NoAnswer('closed unanswered');
-      return Outcome.fromJson(jsonDecode(answer), decodeWebResponse);
+      return Outcome.fromJson(
+        JsonValue.parse(jsonDecode(answer)),
+        (output) => decodeWebResponse(output.toJson()),
+      );
     } on SocketException catch (e) {
       throw NoAnswer(e.message);
     }
