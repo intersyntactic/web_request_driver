@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+On is_airlock_api 0.41.0, is_logbook_format 0.6.0, is_logbook_client
+0.13.0 and is_web_request_vocabulary 0.8.0, with is_conversation_vocabulary
+0.11.0 for tests. No code change. An allow's head now ends with an empty
+line and may list `reads`, so this driver takes allows from an airlock on
+is_logbook_format 0.6 and goes live in the same window as that airlock.
+
 ## 0.18.0
 
 On is_web_request_vocabulary 0.7.0, is_outcome_vocabulary 0.3.0

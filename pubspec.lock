@@ -157,10 +157,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_airlock_api
-      sha256: a4607488d8a137f1ae6e6b0e78a871836be020d7edca3e1d8de3855e437268a8
+      sha256: "1c676922f42c35a1d31e5af7eea1ab9180515aca79e25725145b0fd123fc1020"
       url: "https://pub.dev"
     source: hosted
-    version: "0.39.0"
+    version: "0.41.0"
   is_content_id:
     dependency: "direct dev"
     description:
@@ -173,10 +173,10 @@ packages:
     dependency: "direct dev"
     description:
       name: is_conversation_vocabulary
-      sha256: f39d481c55395213c3edfc7fc7cf3c74db131908d678302ffdb85ce2b284bde0
+      sha256: "02f68ab14ffa3cf72108b9c36aa9f81c1089b3ab2953b361e96b2b38aff0ded6"
       url: "https://pub.dev"
     source: hosted
-    version: "0.9.0"
+    version: "0.11.0"
   is_driver_unit_take_loop:
     dependency: "direct main"
     description:
@@ -213,18 +213,18 @@ packages:
     dependency: "direct main"
     description:
       name: is_logbook_client
-      sha256: "5be87b9335bb54635a1a970b986a81619611714e9842785d6693def9465a4b54"
+      sha256: a203f11561e585be217a0113be85f0f149d5f2792c57d8e81bce98d0f0a42536
       url: "https://pub.dev"
     source: hosted
-    version: "0.12.0"
+    version: "0.13.0"
   is_logbook_format:
     dependency: "direct main"
     description:
       name: is_logbook_format
-      sha256: "76a4bb28b868c49f51953760f20201733105c83f862ff93ce197897a90931dde"
+      sha256: b1c1f3b4affea130e6f6bc32cbdda7369c448a240033178958a4e61d390d24c2
       url: "https://pub.dev"
     source: hosted
-    version: "0.5.2"
+    version: "0.6.0"
   is_model_vocabulary:
     dependency: transitive
     description:
@@ -301,10 +301,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_web_request_vocabulary
-      sha256: "256f986cab5648651e0244b4c78e6d8201e9e11ac176110c93375299566f0206"
+      sha256: "098ad26e6fe6ec85e57943b206aaeae3731d4ce87cef02c6a2ff263041358f1f"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.0"
+    version: "0.8.0"
   lints:
     dependency: "direct dev"
     description:
