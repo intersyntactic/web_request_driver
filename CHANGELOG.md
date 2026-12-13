@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.18.1
+
+On exactly 0.18.0's versions. is_conversation_vocabulary ^0.9.0 moves
+from a dev dependency to a dependency.
+
+- Takes an allowed reply under its conversation's web address, such as
+  Teams': posts each granted message in order as the grant's sign-in, and
+  records each message posted by the id the sign-in's `created` field
+  reads from a 2xx. A sign-in that replies must name `created`.
+- Nothing ran only while no message has posted and the stop says none
+  did: nothing was sent, or a 4xx refused it. A 5xx, a redirect not
+  followed, a request that went out unanswered, and a 2xx with no id may
+  have posted, so the outcome stops partway, listing only the messages
+  known to have posted. An id from a 2xx whose body didn't read is named
+  in the reason, never listed.
+- A reply with a pinned body, such as Slack's, is still not taken.
+
 ## 0.18.0
 
 On is_web_request_vocabulary 0.7.0, is_outcome_vocabulary 0.3.0

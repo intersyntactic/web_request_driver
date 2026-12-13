@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show PostedMessage, PostedUnderWebAddress, ReplyContent, ReplyText;
 import 'package:is_logbook/is_logbook.dart';
 import 'package:is_logbook/service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
@@ -29,12 +31,22 @@ void main() {
   final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
   final api = Origin.parse('https://api.example')!;
   final cam = SignIn.parse('cam-graph')!;
+  final chat = SignIn.parse('chat-for-tests')!;
   final signIns = {
     cam: Credential.parse(
       jsonEncode({
         'kind': 'bearer-token',
         'token': 'the-secret',
         'origins': ['$api'],
+      }),
+    ),
+    // As the Bot Connector answers a posted activity: {"id": ...}.
+    chat: Credential.parse(
+      jsonEncode({
+        'kind': 'bearer-token',
+        'token': 'the-chat-secret',
+        'origins': ['https://chat.example'],
+        'created': 'id',
       }),
     ),
   };
@@ -257,6 +269,59 @@ void main() {
       [SuccessfulResponse, UnsuccessfulResponse],
     );
   });
+
+  test('takes an allowed reply, posts each message as its sign-in, and '
+      'records what each posted', () async {
+    final proposal = await allowed(
+      Program.replyToOwnConversation,
+      ReplyContent(text: ReplyText.parse('first\nsecond')!),
+    );
+    var n = 0;
+    final taken = await takeOne(
+      (method, url, headers, body, maxBytes) =>
+          answering(201, '{"id":"msg-${++n}"}', method, url, headers),
+    );
+
+    expect(taken.proposed, EntryId.parse(proposal.hex));
+    expect({for (final a in asked) a.method}, {Method.post});
+    expect(
+      [for (final a in asked) '${a.url}'],
+      [
+        'https://chat.example/chats/1/messages',
+        'https://chat.example/chats/1/messages',
+      ],
+    );
+    expect(
+      {for (final a in asked) a.headers['authorization']},
+      {'Bearer the-chat-secret'},
+    );
+    final out = Program.replyToOwnConversation.outcomeFromJson(taken.result);
+    expect(
+      [
+        for (final m in (out as Ran<List<PostedMessage>>).output)
+          '${(m as PostedUnderWebAddress).id}',
+      ],
+      ['msg-1', 'msg-2'],
+    );
+  });
+
+  test(
+    'a reply answered 2xx with a body that is not JSON may have posted',
+    () async {
+      await allowed(
+        Program.replyToOwnConversation,
+        ReplyContent(text: ReplyText.parse('only')!),
+      );
+      final taken = await takeOne(
+        (method, url, headers, body, maxBytes) =>
+            answering(200, 'ok', method, url, headers),
+      );
+      final out = Program.replyToOwnConversation.outcomeFromJson(taken.result);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(stopped.why, contains('no message id; it may have posted'));
+      expect(stopped.done, isNull);
+    },
+  );
 }
 
 /// Whether [needle] appears anywhere in [haystack].

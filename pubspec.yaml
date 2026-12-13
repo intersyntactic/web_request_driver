@@ -3,7 +3,7 @@ description: >-
   intersyntactic's web request driver: sends requests out of the home under its
   named sign-ins, holding each sign-in's secret so neither a tool nor the
   logbook ever sees it.
-version: 0.18.0
+version: 0.18.1
 repository: https://github.com/intersyntactic/web_request_driver
 
 environment:
@@ -14,6 +14,7 @@ executables:
 
 dependencies:
   is_airlock_api: ^0.39.0
+  is_conversation_vocabulary: ^0.9.0
   is_driver_unit_take_loop: ^0.3.3
   is_driver_version_check: ^0.5.0
   is_logbook_client: ^0.12.0
@@ -28,9 +29,9 @@ dependencies:
 dev_dependencies:
   checked_json: ^0.6.0
   is_content_id: ^0.2.1
-  is_conversation_vocabulary: ^0.9.0
   is_logbook: ^0.10.0
   is_pool_user_vocabulary: ^0.2.0
+  is_teams_module: ^0.3.2
   is_relative_path_vocabulary: ^0.2.1
   lints: ^6.1.0
   test: ^1.33.0

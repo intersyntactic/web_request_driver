@@ -27,8 +27,8 @@ final byRow = AllowedByRow(
 /// stores, after [previous], then decided. A fetch or web requests are
 /// granted [rule] and [keeps], or refused with [refused] when given; a read
 /// is allowed to the suit's file driver, and a reply to the trajectory's
-/// conversation; anything else is refused. `proposed` is the proposal's
-/// entry id.
+/// conversation, under a web address unless [replyTo] says otherwise;
+/// anything else is refused. `proposed` is the proposal's entry id.
 ({Uint8List body, EntryId proposed}) decided<I, O extends Object>(
   Program<I, O> program,
   I input, {
@@ -36,6 +36,7 @@ final byRow = AllowedByRow(
   ResponseBodyRule keeps = const KeepsWholeBody(),
   DenialReason? refused,
   ObjectId? previous,
+  ReplyEndpointWithWriter? replyTo,
 }) {
   final stored = utf8.encode(
     '${ActionProposedByAgentLoop.kind}\n${previous?.hex ?? '-'}\n'
@@ -44,7 +45,9 @@ final byRow = AllowedByRow(
   final proposal = switch (ProposalToDecide.read(stored, (
     id: trajectoryForTests,
     suit: _suit,
-    reply: UnderWebAddressWithWriter(_replyEndpoint, const _PostsEachText()),
+    reply:
+        replyTo ??
+        UnderWebAddressWithWriter(_replyEndpoint, const _PostsEachText()),
   ))) {
     final ProposalToDecide p => p,
     NotAProposalToDecide(:final why) => fail('not a proposal: $why'),
@@ -82,7 +85,8 @@ final _replyEndpoint = RepliesUnderWebAddress(
   ),
 );
 
-/// Posts a reply's text as one request under the endpoint.
+/// Posts each line of a reply's text as one request under the endpoint,
+/// keeping its answer as text.
 final class _PostsEachText
     implements WritesReplyRequests<RepliesUnderWebAddress> {
   const _PostsEachText();
@@ -93,13 +97,51 @@ final class _PostsEachText
     TrajectoryId trajectory,
     ReplyContent content,
   ) => [
-    ProposedRequest.change(
-      to.prefix.origin,
-      method: ChangingMethod.post,
-      path: WebPath.parse('/chats/1/messages')!,
-      body: RequestBody(content.text.value, ContentType.textPlain),
-    ),
+    for (final line in content.text.value.split('\n'))
+      ProposedRequest.change(
+        to.prefix.origin,
+        method: ChangingMethod.post,
+        path: WebPath.parse('/chats/1/messages')!,
+        body: RequestBody(line, ContentType.textPlain),
+        keep: BodyToKeep.text,
+      ),
   ];
+
+  @override
+  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
+      const NothingRan('not read in these tests');
+}
+
+/// A conversation that pins its channel in the body, such as Slack's, and a
+/// writer that posts each line of a reply.
+final pinnedReplyForTests = PinnedBodyWithWriter(
+  RepliesWithPinnedBodyFields.at(
+    origin: Origin.parse('https://pinned.example')!,
+    path: WebPath.parse('/api/post')!,
+    pinned: PinnedBodyFields.pinning({
+      BodyFieldName.parse('channel')!: 'C1',
+    }, textField: BodyFieldName.parse('text')!)!,
+  )!,
+  const _PinnedEachLine(),
+);
+
+final class _PinnedEachLine implements WritesPinnedBodyReplyRequests {
+  const _PinnedEachLine();
+
+  @override
+  Set<({Origin origin, WebPath path})> get addresses => {
+    (
+      origin: Origin.parse('https://pinned.example')!,
+      path: WebPath.parse('/api/post')!,
+    ),
+  };
+
+  @override
+  List<ReplyText> draw(
+    RepliesWithPinnedBodyFields to,
+    TrajectoryId trajectory,
+    ReplyContent content,
+  ) => [ReplyText.parse(content.text.value)!];
 
   @override
   Outcome<ServerAssignedMessageId> posted(WebResponse response) =>

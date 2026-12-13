@@ -262,9 +262,23 @@ writes its outcome after the take. A fetch is one GET. Web requests go out
 in order and stop at the first that doesn't succeed: nothing ran when the
 first sent nothing, and otherwise the outcome stops partway with every
 response so far. Each request is the one the decision holds, bound to its
-granted redirect rule, never the proposal's. A reply addressed to
-`web-driver` is not taken yet, since what each message posted is read by
-its endpoint's writer, which the driver doesn't hold; the airlock ends it
-at its valid-until. An earlier process's take left without an outcome is
+granted redirect rule, never the proposal's.
+
+A reply under its conversation's web address, such as Teams', is taken
+the same way: each message the grant holds is posted in order as its
+sign-in, and read back as the message it posted by the id that sign-in's
+`created` field reads from a 2xx. So a sign-in that replies must name
+`created` (`id` for Teams' Bot Connector). The reply stops at the first
+message not known to have posted. Nothing ran only while none has posted
+and the stop says nothing did: nothing was sent, or a 4xx refused it. A
+5xx, a redirect not followed, a request that went out unanswered, or a 2xx
+with no id may have posted, so the outcome stops partway, listing only
+the messages known to have posted. A 2xx with an id whose body then
+didn't read is named in the outcome's reason, never counted as posted.
+A reply with a pinned body, such as Slack's, is not taken: Slack can
+answer `"ok": false` for a message that may have posted, which a field
+read can't tell from a refusal. The airlock ends it at its valid-until.
+
+An earlier process's take left without an outcome is
 recorded as one that may have run: a GET is not assumed safe to send twice.
 On SIGTERM it waits for the requests already going out and their outcomes.

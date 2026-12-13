@@ -161,6 +161,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.39.0"
+  is_annotation_shapes:
+    dependency: transitive
+    description:
+      name: is_annotation_shapes
+      sha256: "229fc4b5810c2d9c33c650699a4fa6498941c8fb1756f281dde6b13f12c8d47b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.8.1"
   is_content_id:
     dependency: "direct dev"
     description:
@@ -170,13 +178,21 @@ packages:
     source: hosted
     version: "0.2.1"
   is_conversation_vocabulary:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       name: is_conversation_vocabulary
       sha256: f39d481c55395213c3edfc7fc7cf3c74db131908d678302ffdb85ce2b284bde0
       url: "https://pub.dev"
     source: hosted
     version: "0.9.0"
+  is_docking_station_api:
+    dependency: transitive
+    description:
+      name: is_docking_station_api
+      sha256: ecdf641cff4ce444f458e09caa3347a71b65af68646834d25a11b0001e8bd85b
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.26.0"
   is_driver_unit_take_loop:
     dependency: "direct main"
     description:
@@ -265,6 +281,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.2.1"
+  is_relay:
+    dependency: transitive
+    description:
+      name: is_relay
+      sha256: "82a14e779d2524def62a4ae4ed3ffcff5e98541e388cf27d31c0e447b5531b92"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.20.0"
+  is_relayed_event_vocabulary:
+    dependency: transitive
+    description:
+      name: is_relayed_event_vocabulary
+      sha256: "0e93f32788901242e57cc565366ddbd1276ff2e7d36fb9d73354812650d6a8be"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.0"
   is_shapes:
     dependency: "direct main"
     description:
@@ -281,6 +313,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.4"
+  is_teams_module:
+    dependency: "direct dev"
+    description:
+      name: is_teams_module
+      sha256: "8fdb20023bc2bb5337420f716a7f1a73da3096e915eb657a43e01b4498bc6a4b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.2"
   is_unix_socket_user_check:
     dependency: "direct main"
     description:
@@ -369,6 +409,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.9.1"
+  pointycastle:
+    dependency: transitive
+    description:
+      name: pointycastle
+      sha256: "92aa3841d083cc4b0f4709b5c74fd6409a3e6ba833ffc7dc6a8fee096366acf5"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.0.0"
   pool:
     dependency: transitive
     description:
