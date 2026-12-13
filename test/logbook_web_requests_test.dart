@@ -177,6 +177,18 @@ void main() {
       );
     });
 
+    test('a caller that names no replying sign-in takes no reply', () {
+      final reply = decided(
+        Program.replyToOwnConversation,
+        ReplyContent(text: ReplyText.parse('Done.')!),
+      );
+      expect(
+        WebActionToTake.read(decisionEntry(reply.body), log: logged.add),
+        isNull,
+      );
+      expect(logged.single, contains('not taken'));
+    });
+
     test('an allowed reply with a pinned body is not taken, and is logged', () {
       final reply = decided(
         Program.replyToOwnConversation,
@@ -334,7 +346,11 @@ void main() {
       final web = AnswersInTurn([answeredWith('has a space')]);
       final out = await postInOrder(web, granted);
       final stopped = out as StoppedPartway<List<PostedMessage>>;
-      expect(stopped.why, contains('no message id; it may have posted'));
+      expect(
+        stopped.why,
+        'message 1 of 3 answered 200 with id has a space, which is no '
+        'message id; it may have posted',
+      );
       expect(stopped.done, isNull);
     });
 

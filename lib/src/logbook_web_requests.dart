@@ -43,10 +43,11 @@ sealed class WebActionToTake {
   ///
   /// [replyingAs] are the sign-ins whose service is read by the one rule a
   /// reply under a web address is read by: a 4xx posted nothing, and a 2xx
-  /// posted the message its `created` field names.
+  /// posted the message its `created` field names. None by default, so a
+  /// caller that names none takes no reply.
   static WebActionToTake? read(
     Entry entry, {
-    required Set<SignIn> replyingAs,
+    Set<SignIn> replyingAs = const {},
     required void Function(String line) log,
   }) {
     if (entry.kind != Kind.airlockDecisionOnAction) return null;
@@ -282,14 +283,16 @@ Future<Outcome<List<PostedMessage>>> postInOrder(
         );
       case StoppedPartway(:final why):
         return stopped('$at: $why; it may have posted');
-      case Ran(output: SuccessfulResponse(:final status, :final created)):
-        final id = switch (created) {
-          null => null,
-          final c => ServerAssignedMessageId.parse(c.value),
-        };
+      case Ran(output: SuccessfulResponse(:final status, created: null)):
+        return stopped(
+          '$at answered $status with no message id; it may have posted',
+        );
+      case Ran(output: SuccessfulResponse(:final status, created: final c?)):
+        final id = ServerAssignedMessageId.parse(c.value);
         if (id == null) {
           return stopped(
-            '$at answered $status with no message id; it may have posted',
+            '$at answered $status with id ${c.value}, which is no message '
+            'id; it may have posted',
           );
         }
         posted.add(PostedUnderWebAddress.answering(reply.to, id));
@@ -318,7 +321,7 @@ final class WebRequestTakeEntries
     UnitRun run,
     this.user,
     void Function(String line) log, {
-    required Set<SignIn> replyingAs,
+    Set<SignIn> replyingAs = const {},
   }) : _replyingAs = Set.unmodifiable(replyingAs),
        _log = neverThrowing(log),
        _serving = OtherDriverProcessServing.of(
