@@ -130,7 +130,15 @@ Future<void> _takeFromTheLogbook(
   final user =
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
   final takeLoop = takeLoopOfAllowedWebActions(
-    entries: WebRequestTakeEntries(run, user, stdout.writeln),
+    entries: WebRequestTakeEntries(
+      run,
+      user,
+      stdout.writeln,
+      replyingAs: {
+        for (final MapEntry(key: signIn, value: credential) in signIns.entries)
+          if (credential.created != null) signIn,
+      },
+    ),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,
     web: WebRequestSender(signIns, log: stdout.writeln),

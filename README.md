@@ -262,9 +262,28 @@ writes its outcome after the take. A fetch is one GET. Web requests go out
 in order and stop at the first that doesn't succeed: nothing ran when the
 first sent nothing, and otherwise the outcome stops partway with every
 response so far. Each request is the one the decision holds, bound to its
-granted redirect rule, never the proposal's. A reply addressed to
-`web-driver` is not taken yet, since what each message posted is read by
-its endpoint's writer, which the driver doesn't hold; the airlock ends it
-at its valid-until. An earlier process's take left without an outcome is
+granted redirect rule, never the proposal's.
+
+A reply under its conversation's web address, such as Teams', is taken
+the same way: each message the grant holds is posted in order as its
+sign-in, and read back as the message it posted by the id that sign-in's
+`created` field reads from a 2xx. So a sign-in that replies must name
+`created` (`id` for Teams' Bot Connector). The reply stops at the first
+message not known to have posted. Nothing ran only while none has posted
+and the stop says nothing did: nothing was sent, or a 4xx refused it. A
+5xx, a redirect not followed, a request that went out unanswered, or a 2xx
+with no id may have posted, so the outcome stops partway, listing only
+the messages known to have posted. A 2xx with an id whose body then
+didn't read is named in the outcome's reason, never counted as posted.
+A reply is taken only as a sign-in that names `created`: naming it says
+that sign-in's service answers by this rule, so a reply as any other
+sign-in is refused before anything is sent, and never posts a first
+message it can't read back. A reply with a pinned body, such as Slack's,
+is not taken either: Slack answers 200 with `"ok": false` both for a
+refused message and, with `internal_error`, for one that may have posted,
+and no field read can tell them apart. The airlock ends each at its
+valid-until.
+
+An earlier process's take left without an outcome is
 recorded as one that may have run: a GET is not assumed safe to send twice.
 On SIGTERM it waits for the requests already going out and their outcomes.
