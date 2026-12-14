@@ -80,8 +80,8 @@ sealed class WebActionToTake {
                   when !replyingAs.contains(asSignIn):
                 log(
                   'decision ${entry.proposed.hex}: a reply as $asSignIn, not '
-                  'taken: that sign-in names no created field to read what '
-                  'posted',
+                  'taken: it is not one of the sign-ins this driver replies '
+                  'as',
                 );
                 return null;
               case GrantedReplyUnderWebAddress():
@@ -271,16 +271,22 @@ Future<Outcome<List<PostedMessage>>> postInOrder(
         return NothingRan('$at: $why');
       case NothingRan(:final why):
         return stopped('$at: $why');
-      // A 2xx whose body then failed to read keeps its id here, which
-      // probably posted, so it is named but never counted as posted.
+      // A 2xx whose body then failed to keep posted all the same: its id
+      // was read before the keep failed, and a reply keeps ids, never
+      // bodies. An id read across a byte that isn't UTF-8 holds U+FFFD,
+      // which no message id parses, so only a clean id counts.
       case StoppedPartway(
         :final why,
         done: SuccessfulResponse(:final status, created: final created?),
       ):
-        return stopped(
-          '$at answered $status with id ${created.value}, but its body '
-          'didn\'t read; it probably posted: $why',
-        );
+        final id = ServerAssignedMessageId.parse(created.value);
+        if (id == null) {
+          return stopped(
+            '$at answered $status with id ${created.value}, which is no '
+            'message id, and its body didn\'t read; it may have posted: $why',
+          );
+        }
+        posted.add(PostedUnderWebAddress.answering(reply.to, id));
       case StoppedPartway(:final why):
         return stopped('$at: $why; it may have posted');
       case Ran(output: SuccessfulResponse(:final status, created: null)):

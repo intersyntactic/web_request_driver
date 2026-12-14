@@ -7,7 +7,12 @@ export 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
     show Kernel, SocketUserReader, UserId;
 
 export 'src/credential.dart'
-    show BearerToken, ClientCredentials, Credential, ReplyField;
+    show
+        BearerToken,
+        ClientCredentials,
+        Credential,
+        ReplyField,
+        signInsThatCanReply;
 export 'src/logbook_web_requests.dart';
 export 'src/web_request_driver.dart' hide MethodOnTheWire;
 export 'src/web_request_sender.dart' show WebRequestSender;

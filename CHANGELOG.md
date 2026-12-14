@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.18.2
+
+On exactly 0.18.1's versions.
+
+- A 2xx whose id read cleanly but whose body then failed to keep (not
+  UTF-8) counts as posted, like any clean 2xx, and the reply carries on;
+  a reply keeps ids, never bodies. The body not kept is logged. An id
+  read across a byte that isn't UTF-8 is no message id, so the reply
+  stops there and names it in the reason, as before.
+- `signInsThatCanReply` names the sign-ins a reply may be sent as: each
+  whose credential names `created`. The service uses it.
+- A reply as a sign-in the driver doesn't reply as is logged as exactly
+  that, without claiming why.
+- The startup line ends with `replying as:` and the sign-ins a reply may
+  be sent as, or `none`.
+- Every line about a response, a 2xx's included, names the origins it was
+  redirected through after `via`, as 1xx, 4xx and 5xx lines did.
+
 ## 0.18.1
 
 On exactly 0.18.0's versions. is_conversation_vocabulary ^0.9.0 moves
