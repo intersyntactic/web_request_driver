@@ -128,28 +128,17 @@ void main() {
     expect(teams, 'may have posted');
   });
 
-  // The other: a 2xx whose body isn't UTF-8 stops both, but the driver
-  // counts the clean id it read before the body failed, and Teams' reader,
-  // given no kept body, names none.
-  test('a 2xx id beside a byte that isn\'t UTF-8: the driver counts it, '
+  // The other: a 2xx whose body isn't UTF-8 posted, and the driver counts
+  // the clean id it read before the body failed; Teams' reader, given no
+  // kept body, names none.
+  test('a 2xx id beside a byte that isn\'t UTF-8: the driver reads it, '
       'Teams does not', () async {
-    final body = [
+    final (driver, teams) = await readings(200, [
       ...utf8.encode('{"id":"1:abc","x":"'),
       0xff,
       ...utf8.encode('"}'),
-    ];
-    final web = recording(200, body);
-    final driver = await postInOrder(web, granted);
-    expect(
-      [
-        for (final m in (driver as StoppedPartway<List<PostedMessage>>).done!)
-          (m as PostedUnderWebAddress).id.value,
-      ],
-      ['1:abc'],
-    );
-    expect(
-      const TeamsReplyRequests().posted(web.response!),
-      isA<StoppedPartway<Object?>>(),
-    );
+    ]);
+    expect(driver, 'ran 1:abc');
+    expect(teams, 'may have posted');
   });
 }

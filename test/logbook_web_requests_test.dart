@@ -396,18 +396,37 @@ void main() {
     );
 
     test('a 2xx whose body didn\'t read counts its clean id as posted, and '
-        'stops the reply', () async {
-      final web = AnswersInTurn([answeredWith('m1'), bodyNotKept('m2')]);
+        'the reply carries on', () async {
+      final web = AnswersInTurn([
+        answeredWith('m1'),
+        bodyNotKept('m2'),
+        answeredWith('m3'),
+      ]);
       final out = await postInOrder(web, granted);
-      expect(web.asked, [one, two]);
-      final stopped = out as StoppedPartway<List<PostedMessage>>;
-      expect(
-        stopped.why,
-        'message 2 of 3 posted as m2, but its body didn\'t read: body is '
-        'not UTF-8',
-      );
-      expect(stopped.done, [postedAs('m1'), postedAs('m2')]);
+      expect(web.asked, [one, two, three]);
+      expect((out as Ran<List<PostedMessage>>).output, [
+        postedAs('m1'),
+        postedAs('m2'),
+        postedAs('m3'),
+      ]);
     });
+
+    test(
+      'a reply whose last answer\'s body didn\'t read ran in full',
+      () async {
+        final web = AnswersInTurn([
+          answeredWith('m1'),
+          answeredWith('m2'),
+          bodyNotKept('m3'),
+        ]);
+        final out = await postInOrder(web, granted);
+        expect((out as Ran<List<PostedMessage>>).output, [
+          postedAs('m1'),
+          postedAs('m2'),
+          postedAs('m3'),
+        ]);
+      },
+    );
 
     test('a 2xx whose body didn\'t read names an id read across a bad byte '
         'but never counts it', () async {

@@ -5,9 +5,10 @@
 On exactly 0.18.1's versions.
 
 - A 2xx whose id read cleanly but whose body then failed to keep (not
-  UTF-8) lists that message as posted. The reply still stops there. An id
-  read across a byte that isn't UTF-8 is no message id, so it is named in
-  the reason and not listed, as before.
+  UTF-8) counts as posted, like any clean 2xx, and the reply carries on;
+  a reply keeps ids, never bodies. The body not kept is logged. An id
+  read across a byte that isn't UTF-8 is no message id, so the reply
+  stops there and names it in the reason, as before.
 - `signInsThatCanReply` names the sign-ins a reply may be sent as: each
   whose credential names `created`. The service uses it.
 - A reply as a sign-in the driver doesn't reply as is logged as exactly

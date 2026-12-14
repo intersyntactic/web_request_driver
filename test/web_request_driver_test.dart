@@ -87,16 +87,20 @@ void main() {
     },
   );
 
-  GrantedRequest post({SignIn? signIn, String path = '/v3/things'}) =>
-      grantedWholeSite(
-        ProposedRequest.change(
-          api,
-          method: ChangingMethod.post,
-          path: WebPath.parse(path)!,
-          signIn: signIn,
-          body: RequestBody('{}', ContentType.json),
-        ),
-      );
+  GrantedRequest post({
+    SignIn? signIn,
+    String path = '/v3/things',
+    BodyToKeep keep = BodyToKeep.none,
+  }) => grantedWholeSite(
+    ProposedRequest.change(
+      api,
+      method: ChangingMethod.post,
+      path: WebPath.parse(path)!,
+      signIn: signIn,
+      body: RequestBody('{}', ContentType.json),
+      keep: keep,
+    ),
+  );
 
   setUp(() {
     calls = [];
@@ -232,6 +236,35 @@ void main() {
       expect(log.single, isNot(contains('t0ken')));
     },
   );
+
+  test('logs a 2xx whose body is not kept, after its created id', () async {
+    final log = <String>[];
+    final d = await startDriver(
+      {bot: app},
+      now: () => clock,
+      log: log.add,
+      http: (_, url, _, _, _) async => url.host == 'auth.example'
+          ? answer(200, '{"access_token":"t0ken","expires_in":3600}')
+          : (
+              status: 201,
+              body: Uint8List.fromList([
+                ...utf8.encode('{"id":"1","x":"'),
+                0xff,
+                ...utf8.encode('"}'),
+              ]),
+              location: null,
+            ),
+    );
+    final out = await d.carryOutWebRequest(
+      post(signIn: bot, keep: BodyToKeep.text),
+    );
+    expect(out, isA<StoppedPartway<WebResponse>>());
+    expect(log, [
+      'POST https://api.example as some-bot 201 created 1',
+      'POST https://api.example as some-bot 201: body not kept: body is not '
+          'UTF-8',
+    ]);
+  });
 
   test('keeps a token whose lifetime is past any date for a day', () async {
     final d = await startDriver(

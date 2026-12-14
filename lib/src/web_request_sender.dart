@@ -306,13 +306,17 @@ final class WebRequestSender implements CarriesOutWebRequests {
       body: body,
       redirects: redirects,
     );
-    return switch (kept) {
-      Ran(output: final kept) => Ran(response(kept)),
-      NothingRan(:final why) || StoppedPartway(:final why) => StoppedPartway(
-        why: '$at: $why',
-        done: response(const NoBody()),
-      ),
-    };
+    switch (kept) {
+      case Ran(output: final kept):
+        return Ran(response(kept));
+      case NothingRan(:final why) || StoppedPartway(:final why):
+        _log(
+          '${request.method.http} ${request.origin} '
+          '${signIn == null ? '' : 'as $signIn '}'
+          '$status: body not kept: $why',
+        );
+        return StoppedPartway(why: '$at: $why', done: response(const NoBody()));
+    }
   }
 
   /// A 1xx, 4xx or 5xx, with the site's reason when the sign-in says where

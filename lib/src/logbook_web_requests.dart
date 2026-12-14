@@ -251,8 +251,7 @@ Future<Outcome<List<WebResponse>>> sendInOrder(
 
 /// [reply]'s requests, in order, through [web], each read as the message it
 /// posted by the id its sign-in's `created` field reads from a 2xx. It
-/// stops at the first request not known to have posted, or whose answer
-/// didn't read in full, though its id did. [NothingRan] only
+/// stops at the first request not known to have posted. [NothingRan] only
 /// while none has posted and the stop says nothing did: nothing was sent,
 /// or a 4xx refused it. Any other stop is [StoppedPartway], whose `done`
 /// holds only the messages known to have posted, null when there are none,
@@ -273,9 +272,9 @@ Future<Outcome<List<PostedMessage>>> postInOrder(
       case NothingRan(:final why):
         return stopped('$at: $why');
       // A 2xx whose body then failed to keep posted all the same: its id
-      // was read before the keep failed. An id read across a byte that
-      // isn't UTF-8 holds U+FFFD, which no message id parses, so only a
-      // clean id is counted. The rest of the reply is still not sent.
+      // was read before the keep failed, and a reply keeps ids, never
+      // bodies. An id read across a byte that isn't UTF-8 holds U+FFFD,
+      // which no message id parses, so only a clean id counts.
       case StoppedPartway(
         :final why,
         done: SuccessfulResponse(:final status, created: final created?),
@@ -288,9 +287,6 @@ Future<Outcome<List<PostedMessage>>> postInOrder(
           );
         }
         posted.add(PostedUnderWebAddress.answering(reply.to, id));
-        return stopped(
-          '$at posted as ${created.value}, but its body didn\'t read: $why',
-        );
       case StoppedPartway(:final why):
         return stopped('$at: $why; it may have posted');
       case Ran(output: SuccessfulResponse(:final status, created: null)):
