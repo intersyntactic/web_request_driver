@@ -315,7 +315,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
   }
 
   /// What every line about a response starts with: the method, the origin
-  /// sent to, the sign-in and the origins it was redirected through.
+  /// first sent to, the sign-in and the origins it was redirected through.
   static String _logStart(ProposedRequest request, List<Origin> redirects) =>
       '${request.method.http} ${request.origin} '
       '${request.signIn == null ? '' : 'as ${request.signIn} '}'

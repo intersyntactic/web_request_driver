@@ -13,6 +13,10 @@ On exactly 0.18.1's versions.
   whose credential names `created`. The service uses it.
 - A reply as a sign-in the driver doesn't reply as is logged as exactly
   that, without claiming why.
+- The startup line ends with `replying as:` and the sign-ins a reply may
+  be sent as, or `none`.
+- Every line about a response, a 2xx's included, names the origins it was
+  redirected through after `via`, as 1xx, 4xx and 5xx lines did.
 
 ## 0.18.1
 

@@ -141,4 +141,17 @@ void main() {
     expect(driver, 'ran 1:abc');
     expect(teams, 'may have posted');
   });
+
+  // A byte that isn't UTF-8 inside the id decodes to U+FFFD, which no
+  // message id parses; a decoder that dropped it would count `1:abc`.
+  test('a 2xx id with a byte that isn\'t UTF-8 inside it: both read '
+      '"may have posted"', () async {
+    final (driver, teams) = await readings(200, [
+      ...utf8.encode('{"id":"1:a'),
+      0xff,
+      ...utf8.encode('bc"}'),
+    ]);
+    expect(driver, 'may have posted');
+    expect(teams, 'may have posted');
+  });
 }
