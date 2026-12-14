@@ -129,12 +129,13 @@ Future<void> _takeFromTheLogbook(
   final number = _ownUid();
   final user =
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
+  final replyingAs = signInsThatCanReply(signIns);
   final takeLoop = takeLoopOfAllowedWebActions(
     entries: WebRequestTakeEntries(
       run,
       user,
       stdout.writeln,
-      replyingAs: signInsThatCanReply(signIns),
+      replyingAs: replyingAs,
     ),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,
@@ -142,7 +143,8 @@ Future<void> _takeFromTheLogbook(
   );
   stdout.writeln(
     'taking web requests allowed to ${WebDriver.web.name} from the logbook '
-    'as uid $number, run ${run.id}, sign-ins: ${signIns.keys.join(' ')}',
+    'as uid $number, run ${run.id}, sign-ins: ${signIns.keys.join(' ')}, '
+    'replying as: ${replyingAs.isEmpty ? 'none' : replyingAs.join(' ')}',
   );
   // close() waits for the requests already going out and their outcomes,
   // so a stop mid-request records what was done rather than leaving the

@@ -154,26 +154,6 @@ void main() {
       expect(logged, isEmpty);
     });
 
-    test('a reply as a sign-in that names no created field is not taken, and '
-        'is logged', () {
-      final reply = decided(
-        Program.replyToOwnConversation,
-        ReplyContent(text: ReplyText.parse('Done.')!),
-      );
-      expect(
-        WebActionToTake.read(
-          decisionEntry(reply.body),
-          replyingAs: {},
-          log: logged.add,
-        ),
-        isNull,
-      );
-      expect(logged, [
-        'decision ${reply.proposed.hex}: a reply as chat-for-tests, not '
-            'taken: it is not one of the sign-ins this driver replies as',
-      ]);
-    });
-
     test('a caller that names no replying sign-in takes no reply', () {
       final reply = decided(
         Program.replyToOwnConversation,

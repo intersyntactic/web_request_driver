@@ -1249,6 +1249,31 @@ void main() {
       expect(log.single, isNot(contains('SECRET')));
     });
 
+    test('logs where a redirect led on a 2xx too, and on its body not kept '
+        'line', () async {
+      site['GET https://api.example/a'] = redirect(
+        'https://download.example/f?tempauth=SECRET',
+      );
+      site['GET https://download.example/f?tempauth=SECRET'] = (
+        status: 200,
+        body: Uint8List.fromList([0xff]),
+        location: null,
+      );
+      await (await reading()).carryOutWebRequest(
+        get(
+          '/a',
+          redirects: redirectsToOrigins([
+            Origin.parse('https://download.example')!,
+          ])!,
+        ),
+      );
+      expect(log, [
+        'GET https://api.example as some-bot via https://download.example 200',
+        'GET https://api.example as some-bot via https://download.example '
+            '200: body not kept: body is not UTF-8',
+      ]);
+    });
+
     test('a connection dropped after a redirect names only its site', () async {
       site['GET https://api.example/a'] = redirect(
         'https://download.example/f?tempauth=SECRET',

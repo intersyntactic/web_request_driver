@@ -100,8 +100,9 @@ void main() {
     'WEB_REQUEST_DRIVER_SOCKET is not set',
   );
 
-  test('as web-driver, it says it is taking from the logbook, and exits 0 '
-      'on SIGTERM', () async {
+  /// The first line the service says when taking from the logbook under
+  /// [env], after which it is stopped and must exit 0.
+  Future<String> firstLineTaking(Map<String, String> env) async {
     final process = await Process.start(
       Platform.resolvedExecutable,
       ['bin/service.dart'],
@@ -109,6 +110,7 @@ void main() {
         'DRIVER_NAME': 'web-driver',
         'INVOCATION_ID': run,
         ...sockets,
+        ...env,
       }),
       includeParentEnvironment: false,
     );
@@ -116,8 +118,36 @@ void main() {
         .transform(utf8.decoder)
         .transform(const LineSplitter());
     final first = await said.first.timeout(const Duration(seconds: 60));
-    expect(first, startsWith('taking web requests allowed to web-driver'));
     process.kill(ProcessSignal.sigterm);
     expect(await process.exitCode.timeout(const Duration(seconds: 10)), 0);
+    return first;
+  }
+
+  test('as web-driver, it says it is taking from the logbook, and exits 0 '
+      'on SIGTERM', () async {
+    final first = await firstLineTaking({});
+    expect(first, startsWith('taking web requests allowed to web-driver'));
+    expect(first, endsWith('replying as: none'));
+  });
+
+  test('as web-driver, it names the sign-ins it replies as: those whose '
+      'credential names created', () async {
+    final signIns = await Directory.systemTemp.createTemp('service-replying');
+    addTearDown(() => signIns.delete(recursive: true));
+    for (final (name, created) in [('replier', 'id'), ('reader', null)]) {
+      await File('${signIns.path}/$name').writeAsString(
+        jsonEncode({
+          'kind': 'bearer-token',
+          'token': 'secret',
+          'origins': ['https://chat.example'],
+          'created': ?created,
+        }),
+      );
+    }
+    final first = await firstLineTaking({
+      'CREDENTIALS_DIRECTORY': signIns.path,
+    });
+    expect(first, contains('reader'));
+    expect(first, endsWith('replying as: replier'));
   });
 }
