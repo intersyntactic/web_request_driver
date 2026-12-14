@@ -168,13 +168,10 @@ void main() {
         ),
         isNull,
       );
-      expect(
-        logged.single,
-        contains(
-          'a reply as chat-for-tests, not taken: that sign-in names no '
-          'created field',
-        ),
-      );
+      expect(logged, [
+        'decision ${reply.proposed.hex}: a reply as chat-for-tests, not '
+            'taken: it is not one of the sign-ins this driver replies as',
+      ]);
     });
 
     test('a caller that names no replying sign-in takes no reply', () {
@@ -186,7 +183,33 @@ void main() {
         WebActionToTake.read(decisionEntry(reply.body), log: logged.add),
         isNull,
       );
-      expect(logged.single, contains('not taken'));
+      expect(logged, [
+        'decision ${reply.proposed.hex}: a reply as chat-for-tests, not '
+            'taken: it is not one of the sign-ins this driver replies as',
+      ]);
+    });
+
+    test('a reply is taken as a sign-in whose credential names created, and '
+        'not as one whose credential names none', () {
+      Credential credential({String? created}) => Credential.parse(
+        jsonEncode({
+          'kind': 'bearer-token',
+          'token': 'secret',
+          'origins': ['https://chat.example'],
+          'created': ?created,
+        }),
+      );
+      final reply = decided(
+        Program.replyToOwnConversation,
+        ReplyContent(text: ReplyText.parse('Done.')!),
+      );
+      WebActionToTake? readAs(Credential c) => WebActionToTake.read(
+        decisionEntry(reply.body),
+        replyingAs: signInsThatCanReply({chat: c}),
+        log: logged.add,
+      );
+      expect(readAs(credential(created: 'id')), isA<ReplyToTake>());
+      expect(readAs(credential()), isNull);
     });
 
     test('an allowed reply with a pinned body is not taken, and is logged', () {
@@ -367,27 +390,38 @@ void main() {
       },
     );
 
-    test(
-      'a 2xx whose body didn\'t read names its id but never counts it',
-      () async {
-        final web = AnswersInTurn([
-          answeredWith('m1'),
-          StoppedPartway(
-            why: 'body is not UTF-8',
-            done: SuccessfulResponse(ok, created: CreatedId.parse('m2')),
-          ),
-        ]);
-        final out = await postInOrder(web, granted);
-        expect(web.asked, [one, two]);
-        final stopped = out as StoppedPartway<List<PostedMessage>>;
-        expect(
-          stopped.why,
-          'message 2 of 3 answered 200 with id m2, but its body didn\'t '
-          'read; it probably posted: body is not UTF-8',
-        );
-        expect(stopped.done, [postedAs('m1')]);
-      },
+    Outcome<WebResponse> bodyNotKept(String id) => StoppedPartway(
+      why: 'body is not UTF-8',
+      done: SuccessfulResponse(ok, created: CreatedId.parse(id)),
     );
+
+    test('a 2xx whose body didn\'t read counts its clean id as posted, and '
+        'stops the reply', () async {
+      final web = AnswersInTurn([answeredWith('m1'), bodyNotKept('m2')]);
+      final out = await postInOrder(web, granted);
+      expect(web.asked, [one, two]);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(
+        stopped.why,
+        'message 2 of 3 posted as m2, but its body didn\'t read: body is '
+        'not UTF-8',
+      );
+      expect(stopped.done, [postedAs('m1'), postedAs('m2')]);
+    });
+
+    test('a 2xx whose body didn\'t read names an id read across a bad byte '
+        'but never counts it', () async {
+      final web = AnswersInTurn([bodyNotKept('m\u{FFFD}2')]);
+      final out = await postInOrder(web, granted);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(
+        stopped.why,
+        'message 1 of 3 answered 200 with id m\u{FFFD}2, which is no message '
+        'id, and its body didn\'t read; it may have posted: body is not '
+        'UTF-8',
+      );
+      expect(stopped.done, isNull);
+    });
 
     test(
       'its outcome reads back as reply-to-own-conversation writes it',

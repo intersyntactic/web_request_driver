@@ -57,30 +57,30 @@ void main() {
               as ReplyToTake)
           .granted;
 
+  /// The real sender as `chat`, its site answering [status] and [body].
+  _Recording recording(int status, List<int> body) => _Recording(
+    WebRequestSender(
+      {
+        chat: Credential.parse(
+          jsonEncode({
+            'kind': 'bearer-token',
+            'token': 'secret',
+            'origins': ['https://chat.example'],
+            'created': 'id',
+          }),
+        ),
+      },
+      http: callingFake(
+        (method, url, headers, sent, maxBytes) async =>
+            (status: status, body: Uint8List.fromList(body), location: null),
+      ),
+    ),
+  );
+
   /// Each reading of [status] and [body] as `ran <id>`, `nothing ran` or
   /// `may have posted`: the driver's, then Teams'.
-  Future<(String, String)> readings(int status, String body) async {
-    final web = _Recording(
-      WebRequestSender(
-        {
-          chat: Credential.parse(
-            jsonEncode({
-              'kind': 'bearer-token',
-              'token': 'secret',
-              'origins': ['https://chat.example'],
-              'created': 'id',
-            }),
-          ),
-        },
-        http: callingFake(
-          (method, url, headers, sent, maxBytes) async => (
-            status: status,
-            body: Uint8List.fromList(utf8.encode(body)),
-            location: null,
-          ),
-        ),
-      ),
-    );
+  Future<(String, String)> readings(int status, List<int> body) async {
+    final web = recording(status, body);
     final driver = switch (await postInOrder(web, granted)) {
       Ran(output: [PostedUnderWebAddress(:final id)]) => 'ran $id',
       Ran<List<PostedMessage>>() => fail('not one message'),
@@ -98,6 +98,10 @@ void main() {
   for (final (status, body, expected) in [
     (403, '{"error":{"code":"Forbidden"}}', 'nothing ran'),
     (404, '', 'nothing ran'),
+    (408, '', 'nothing ran'),
+    (409, '{"error":{"code":"Conflict"}}', 'nothing ran'),
+    (429, '{"error":{"code":"Throttled"}}', 'nothing ran'),
+    (302, '', 'may have posted'),
     (500, '', 'may have posted'),
     (502, '<html>bad gateway</html>', 'may have posted'),
     (200, '{"id":"1:abc"}', 'ran 1:abc'),
@@ -109,7 +113,7 @@ void main() {
     (200, '', 'may have posted'),
   ]) {
     test('$status $body: both read "$expected"', () async {
-      final (driver, teams) = await readings(status, body);
+      final (driver, teams) = await readings(status, utf8.encode(body));
       expect(driver, expected);
       expect(teams, expected);
     });
@@ -119,8 +123,33 @@ void main() {
   // its digits, Teams' reader only a string. The Bot Connector answers a
   // string id, and the reading rule the grant will carry replaces both.
   test('a whole-number id: the driver reads it, Teams does not', () async {
-    final (driver, teams) = await readings(200, '{"id":7}');
+    final (driver, teams) = await readings(200, utf8.encode('{"id":7}'));
     expect(driver, 'ran 7');
     expect(teams, 'may have posted');
+  });
+
+  // The other: a 2xx whose body isn't UTF-8 stops both, but the driver
+  // counts the clean id it read before the body failed, and Teams' reader,
+  // given no kept body, names none.
+  test('a 2xx id beside a byte that isn\'t UTF-8: the driver counts it, '
+      'Teams does not', () async {
+    final body = [
+      ...utf8.encode('{"id":"1:abc","x":"'),
+      0xff,
+      ...utf8.encode('"}'),
+    ];
+    final web = recording(200, body);
+    final driver = await postInOrder(web, granted);
+    expect(
+      [
+        for (final m in (driver as StoppedPartway<List<PostedMessage>>).done!)
+          (m as PostedUnderWebAddress).id.value,
+      ],
+      ['1:abc'],
+    );
+    expect(
+      const TeamsReplyRequests().posted(web.response!),
+      isA<StoppedPartway<Object?>>(),
+    );
   });
 }

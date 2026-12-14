@@ -134,10 +134,7 @@ Future<void> _takeFromTheLogbook(
       run,
       user,
       stdout.writeln,
-      replyingAs: {
-        for (final MapEntry(key: signIn, value: credential) in signIns.entries)
-          if (credential.created != null) signIn,
-      },
+      replyingAs: signInsThatCanReply(signIns),
     ),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,

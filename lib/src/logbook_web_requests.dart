@@ -80,8 +80,8 @@ sealed class WebActionToTake {
                   when !replyingAs.contains(asSignIn):
                 log(
                   'decision ${entry.proposed.hex}: a reply as $asSignIn, not '
-                  'taken: that sign-in names no created field to read what '
-                  'posted',
+                  'taken: it is not one of the sign-ins this driver replies '
+                  'as',
                 );
                 return null;
               case GrantedReplyUnderWebAddress():
@@ -251,7 +251,8 @@ Future<Outcome<List<WebResponse>>> sendInOrder(
 
 /// [reply]'s requests, in order, through [web], each read as the message it
 /// posted by the id its sign-in's `created` field reads from a 2xx. It
-/// stops at the first request not known to have posted. [NothingRan] only
+/// stops at the first request not known to have posted, or whose answer
+/// didn't read in full, though its id did. [NothingRan] only
 /// while none has posted and the stop says nothing did: nothing was sent,
 /// or a 4xx refused it. Any other stop is [StoppedPartway], whose `done`
 /// holds only the messages known to have posted, null when there are none,
@@ -271,15 +272,24 @@ Future<Outcome<List<PostedMessage>>> postInOrder(
         return NothingRan('$at: $why');
       case NothingRan(:final why):
         return stopped('$at: $why');
-      // A 2xx whose body then failed to read keeps its id here, which
-      // probably posted, so it is named but never counted as posted.
+      // A 2xx whose body then failed to keep posted all the same: its id
+      // was read before the keep failed. An id read across a byte that
+      // isn't UTF-8 holds U+FFFD, which no message id parses, so only a
+      // clean id is counted. The rest of the reply is still not sent.
       case StoppedPartway(
         :final why,
         done: SuccessfulResponse(:final status, created: final created?),
       ):
+        final id = ServerAssignedMessageId.parse(created.value);
+        if (id == null) {
+          return stopped(
+            '$at answered $status with id ${created.value}, which is no '
+            'message id, and its body didn\'t read; it may have posted: $why',
+          );
+        }
+        posted.add(PostedUnderWebAddress.answering(reply.to, id));
         return stopped(
-          '$at answered $status with id ${created.value}, but its body '
-          'didn\'t read; it probably posted: $why',
+          '$at posted as ${created.value}, but its body didn\'t read: $why',
         );
       case StoppedPartway(:final why):
         return stopped('$at: $why; it may have posted');
