@@ -296,8 +296,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
     // Site and created id only: a path holds conversation ids, a body
     // whatever the site sent.
     _log(
-      '${request.method.http} ${request.origin} '
-      '${signIn == null ? '' : 'as $signIn '}'
+      '${_logStart(request, redirects)}'
       '$status${created == null ? '' : ' created $created'}',
     );
     SuccessfulResponse response(ResponseBody body) => SuccessfulResponse(
@@ -306,14 +305,21 @@ final class WebRequestSender implements CarriesOutWebRequests {
       body: body,
       redirects: redirects,
     );
-    return switch (kept) {
-      Ran(output: final kept) => Ran(response(kept)),
-      NothingRan(:final why) || StoppedPartway(:final why) => StoppedPartway(
-        why: '$at: $why',
-        done: response(const NoBody()),
-      ),
-    };
+    switch (kept) {
+      case Ran(output: final kept):
+        return Ran(response(kept));
+      case NothingRan(:final why) || StoppedPartway(:final why):
+        _log('${_logStart(request, redirects)}$status: body not kept: $why');
+        return StoppedPartway(why: '$at: $why', done: response(const NoBody()));
+    }
   }
+
+  /// What every line about a response starts with: the method, the origin
+  /// first sent to, the sign-in and the origins it was redirected through.
+  static String _logStart(ProposedRequest request, List<Origin> redirects) =>
+      '${request.method.http} ${request.origin} '
+      '${request.signIn == null ? '' : 'as ${request.signIn} '}'
+      '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}';
 
   /// A 1xx, 4xx or 5xx, with the site's reason when the sign-in says where
   /// its reply keeps one. The body is logged for whoever runs the driver,
@@ -335,12 +341,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
       (false, null) => 'body over $maxBodyBytes bytes',
       (false, final text?) => _clip(text),
     };
-    _log(
-      '${request.method.http} ${request.origin} '
-      '${signIn == null ? '' : 'as $signIn '}'
-      '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}'
-      '$status: $body',
-    );
+    _log('${_logStart(request, redirects)}$status: $body');
     return Ran(
       UnsuccessfulResponse(
         status,

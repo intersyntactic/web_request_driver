@@ -3,10 +3,47 @@
 ## 0.19.0
 
 On is_airlock_api 0.41.0, is_logbook_format 0.6.0, is_logbook_client
-0.13.0 and is_web_request_vocabulary 0.8.0, with is_conversation_vocabulary
-0.11.0 for tests. No code change. An allow's head now ends with an empty
+0.13.0, is_web_request_vocabulary 0.8.0 and is_conversation_vocabulary
+0.11.0. No code change. An allow's head now ends with an empty
 line and may list `reads`, so this driver takes allows from an airlock on
 is_logbook_format 0.6 and goes live in the same window as that airlock.
+
+## 0.18.2
+
+On exactly 0.18.1's versions.
+
+- A 2xx whose id read cleanly but whose body then failed to keep (not
+  UTF-8) counts as posted, like any clean 2xx, and the reply carries on;
+  a reply keeps ids, never bodies. The body not kept is logged. An id
+  read across a byte that isn't UTF-8 is no message id, so the reply
+  stops there and names it in the reason, as before.
+- `signInsThatCanReply` names the sign-ins a reply may be sent as: each
+  whose credential names `created`. The service uses it.
+- A reply as a sign-in the driver doesn't reply as is logged as exactly
+  that, without claiming why.
+- The startup line ends with `replying as:` and the sign-ins a reply may
+  be sent as, or `none`.
+- Every line about a response, a 2xx's included, names the origins it was
+  redirected through after `via`, as 1xx, 4xx and 5xx lines did.
+
+## 0.18.1
+
+On exactly 0.18.0's versions. is_conversation_vocabulary ^0.9.0 moves
+from a dev dependency to a dependency.
+
+- Takes an allowed reply under its conversation's web address, such as
+  Teams': posts each granted message in order as the grant's sign-in, and
+  records each message posted by the id the sign-in's `created` field
+  reads from a 2xx. A reply is taken only as a sign-in that names
+  `created`; one as any other sign-in is refused before anything is sent.
+- Nothing ran only while no message has posted and the stop says none
+  did: nothing was sent, or a 4xx refused it. A 5xx, a redirect not
+  followed, a request that went out unanswered, and a 2xx with no id may
+  have posted, so the outcome stops partway, listing only the messages
+  known to have posted. An id from a 2xx whose body didn't read is named
+  in the reason, never listed.
+- A reply with a pinned body, such as Slack's, is still not taken: its
+  `"ok": false` covers both a refusal and a message that may have posted.
 
 ## 0.18.0
 

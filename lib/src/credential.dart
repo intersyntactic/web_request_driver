@@ -284,3 +284,11 @@ final class ReplyField {
   @override
   String toString() => _keys.join('.');
 }
+
+/// The sign-ins of [signIns] a reply under a web address may be sent as:
+/// each whose credential names [Credential.created], the field a 2xx reads
+/// its posted message's id from.
+Set<SignIn> signInsThatCanReply(Map<SignIn, Credential> signIns) => {
+  for (final MapEntry(key: signIn, value: credential) in signIns.entries)
+    if (credential.created != null) signIn,
+};

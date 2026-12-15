@@ -1,10 +1,17 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:checked_json/checked_json.dart' show JsonValue;
+
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show ReplyContent, ReplyText;
+    show
+        PostedMessage,
+        PostedUnderWebAddress,
+        ReplyContent,
+        ReplyText,
+        ServerAssignedMessageId;
 import 'package:is_driver_version_check/is_driver_version_check.dart'
     show TakeBody, TakeNonce;
 import 'package:is_logbook_client/is_logbook_client.dart';
@@ -12,6 +19,7 @@ import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_shapes/is_shapes.dart' show EntryId;
+import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart' show SignIn;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -36,6 +44,8 @@ Entry entryOf(Kind kind, List<int> body, {ObjectId? previous}) {
 Entry decisionEntry(Uint8List body) =>
     entryOf(Kind.airlockDecisionOnAction, body);
 
+/// The sign-in every reply in these tests goes as.
+final chat = SignIn.parse('chat-for-tests')!;
 final api = Origin.parse('https://api.example')!;
 final drive = WebPath.parse('/drive/items')!;
 final ok = ResponseStatus.parse(200)! as SuccessfulStatus;
@@ -70,7 +80,7 @@ final class AnswersInTurn implements CarriesOutWebRequests {
 void main() {
   final logged = <String>[];
   WebActionToTake? read(Entry entry) =>
-      WebActionToTake.read(entry, log: logged.add);
+      WebActionToTake.read(entry, replyingAs: {chat}, log: logged.add);
   setUp(logged.clear);
 
   group('reading a decision', () {
@@ -125,13 +135,71 @@ void main() {
       expect(logged, isEmpty);
     });
 
-    test('an allowed reply is not taken, and is logged', () {
+    test('an allowed reply under a web address is its granted requests, '
+        'in order', () {
+      final reply = decided(
+        Program.replyToOwnConversation,
+        ReplyContent(text: ReplyText.parse('one\ntwo')!),
+      );
+      final action = read(decisionEntry(reply.body))! as ReplyToTake;
+      expect(action.proposed, reply.proposed);
+      expect(
+        [for (final r in action.granted.requests) r.proposed.body?.text],
+        ['one', 'two'],
+      );
+      expect(
+        {for (final r in action.granted.requests) '${r.proposed.signIn}'},
+        {'chat-for-tests'},
+      );
+      expect(logged, isEmpty);
+    });
+
+    test('a caller that names no replying sign-in takes no reply', () {
       final reply = decided(
         Program.replyToOwnConversation,
         ReplyContent(text: ReplyText.parse('Done.')!),
       );
+      expect(
+        WebActionToTake.read(decisionEntry(reply.body), log: logged.add),
+        isNull,
+      );
+      expect(logged, [
+        'decision ${reply.proposed.hex}: a reply as chat-for-tests, not '
+            'taken: it is not one of the sign-ins this driver replies as',
+      ]);
+    });
+
+    test('a reply is taken as a sign-in whose credential names created, and '
+        'not as one whose credential names none', () {
+      Credential credential({String? created}) => Credential.parse(
+        jsonEncode({
+          'kind': 'bearer-token',
+          'token': 'secret',
+          'origins': ['https://chat.example'],
+          'created': ?created,
+        }),
+      );
+      final reply = decided(
+        Program.replyToOwnConversation,
+        ReplyContent(text: ReplyText.parse('Done.')!),
+      );
+      WebActionToTake? readAs(Credential c) => WebActionToTake.read(
+        decisionEntry(reply.body),
+        replyingAs: signInsThatCanReply({chat: c}),
+        log: logged.add,
+      );
+      expect(readAs(credential(created: 'id')), isA<ReplyToTake>());
+      expect(readAs(credential()), isNull);
+    });
+
+    test('an allowed reply with a pinned body is not taken, and is logged', () {
+      final reply = decided(
+        Program.replyToOwnConversation,
+        ReplyContent(text: ReplyText.parse('Done.')!),
+        replyTo: pinnedReplyForTests,
+      );
       expect(read(decisionEntry(reply.body)), isNull);
-      expect(logged.single, contains('a reply, not taken'));
+      expect(logged.single, contains('a pinned-body reply, not taken'));
     });
 
     test('an unreadable decision is not taken, and is logged', () {
@@ -146,6 +214,236 @@ void main() {
       expect(read(entryOf(Kind.take, utf8.encode('x'))), isNull);
       expect(logged, isEmpty);
     });
+  });
+
+  group('posting a reply in order', () {
+    final granted =
+        (read(
+                  decisionEntry(
+                    decided(
+                      Program.replyToOwnConversation,
+                      ReplyContent(text: ReplyText.parse('one\ntwo\nthree')!),
+                    ).body,
+                  ),
+                )!
+                as ReplyToTake)
+            .granted;
+    final [one, two, three] = granted.requests;
+    PostedMessage postedAs(String id) => PostedUnderWebAddress.answering(
+      granted.to,
+      ServerAssignedMessageId.parse(id)!,
+    );
+    Outcome<WebResponse> answeredWith(String? id, {int status = 200}) => Ran(
+      SuccessfulResponse(
+        ResponseStatus.parse(status)! as SuccessfulStatus,
+        created: id == null ? null : CreatedId.parse(id),
+      ),
+    );
+    Outcome<WebResponse> failedWith(int status) => Ran(
+      UnsuccessfulResponse(ResponseStatus.parse(status)! as UnsuccessfulStatus),
+    );
+
+    test(
+      'each message it posted, in order, when each answers with an id',
+      () async {
+        final web = AnswersInTurn([
+          answeredWith('m1'),
+          answeredWith('m2', status: 201),
+          answeredWith('m3'),
+        ]);
+        final out = await postInOrder(web, granted);
+        expect(web.asked, [one, two, three]);
+        expect((out as Ran<List<PostedMessage>>).output, [
+          postedAs('m1'),
+          postedAs('m2'),
+          postedAs('m3'),
+        ]);
+      },
+    );
+
+    test('nothing ran when the first sent nothing', () async {
+      final web = AnswersInTurn([const NothingRan('no address')]);
+      final out = await postInOrder(web, granted);
+      expect(web.asked, [one]);
+      expect((out as NothingRan).why, 'message 1 of 3: no address');
+    });
+
+    test('nothing ran when the first was refused with a 4xx', () async {
+      final web = AnswersInTurn([failedWith(403)]);
+      final out = await postInOrder(web, granted);
+      expect(web.asked, [one]);
+      expect((out as NothingRan).why, 'message 1 of 3: 403');
+    });
+
+    test(
+      'stops partway with the ones posted when a later one sent nothing',
+      () async {
+        final web = AnswersInTurn([
+          answeredWith('m1'),
+          const NothingRan('gone'),
+        ]);
+        final out = await postInOrder(web, granted);
+        expect(web.asked, [one, two]);
+        final stopped = out as StoppedPartway<List<PostedMessage>>;
+        expect(stopped.why, 'message 2 of 3: gone');
+        expect(stopped.done, [postedAs('m1')]);
+      },
+    );
+
+    test(
+      'stops partway with the ones posted when a later one is refused',
+      () async {
+        final web = AnswersInTurn([answeredWith('m1'), failedWith(429)]);
+        final out = await postInOrder(web, granted);
+        final stopped = out as StoppedPartway<List<PostedMessage>>;
+        expect(stopped.why, 'message 2 of 3: 429');
+        expect(stopped.done, [postedAs('m1')]);
+      },
+    );
+
+    test('a 5xx may have posted, even first', () async {
+      final web = AnswersInTurn([failedWith(503)]);
+      final out = await postInOrder(web, granted);
+      expect(web.asked, [one]);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(stopped.why, 'message 1 of 3: 503; it may have posted');
+      expect(stopped.done, isNull);
+    });
+
+    test('a 5xx after an id keeps only the confirmed one', () async {
+      final web = AnswersInTurn([answeredWith('m1'), failedWith(500)]);
+      final out = await postInOrder(web, granted);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(stopped.why, 'message 2 of 3: 500; it may have posted');
+      expect(stopped.done, [postedAs('m1')]);
+    });
+
+    test('a redirect not followed may have posted', () async {
+      final web = AnswersInTurn([
+        Ran(
+          RedirectNotFollowedResponse(moved, const NoHop(WhyNoHop.noLocation)),
+        ),
+      ]);
+      final out = await postInOrder(web, granted);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(
+        stopped.why,
+        'message 1 of 3: 302 not followed; it may have posted',
+      );
+      expect(stopped.done, isNull);
+    });
+
+    test('a 2xx with no id may have posted, and stops the reply', () async {
+      final web = AnswersInTurn([answeredWith('m1'), answeredWith(null)]);
+      final out = await postInOrder(web, granted);
+      expect(web.asked, [one, two]);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(
+        stopped.why,
+        'message 2 of 3 answered 200 with no message id; it may have posted',
+      );
+      expect(stopped.done, [postedAs('m1')]);
+    });
+
+    test('a 2xx whose id is no message id may have posted', () async {
+      final web = AnswersInTurn([answeredWith('has a space')]);
+      final out = await postInOrder(web, granted);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(
+        stopped.why,
+        'message 1 of 3 answered 200 with id has a space, which is no '
+        'message id; it may have posted',
+      );
+      expect(stopped.done, isNull);
+    });
+
+    test(
+      'a message that went out unanswered may have posted, even first',
+      () async {
+        final web = AnswersInTurn([
+          const StoppedPartway(why: 'timed out', done: null),
+        ]);
+        final out = await postInOrder(web, granted);
+        final stopped = out as StoppedPartway<List<PostedMessage>>;
+        expect(stopped.why, 'message 1 of 3: timed out; it may have posted');
+        expect(stopped.done, isNull);
+      },
+    );
+
+    Outcome<WebResponse> bodyNotKept(String id) => StoppedPartway(
+      why: 'body is not UTF-8',
+      done: SuccessfulResponse(ok, created: CreatedId.parse(id)),
+    );
+
+    test('a 2xx whose body didn\'t read counts its clean id as posted, and '
+        'the reply carries on', () async {
+      final web = AnswersInTurn([
+        answeredWith('m1'),
+        bodyNotKept('m2'),
+        answeredWith('m3'),
+      ]);
+      final out = await postInOrder(web, granted);
+      expect(web.asked, [one, two, three]);
+      expect((out as Ran<List<PostedMessage>>).output, [
+        postedAs('m1'),
+        postedAs('m2'),
+        postedAs('m3'),
+      ]);
+    });
+
+    test(
+      'a reply whose last answer\'s body didn\'t read ran in full',
+      () async {
+        final web = AnswersInTurn([
+          answeredWith('m1'),
+          answeredWith('m2'),
+          bodyNotKept('m3'),
+        ]);
+        final out = await postInOrder(web, granted);
+        expect((out as Ran<List<PostedMessage>>).output, [
+          postedAs('m1'),
+          postedAs('m2'),
+          postedAs('m3'),
+        ]);
+      },
+    );
+
+    test('a 2xx whose body didn\'t read names an id read across a bad byte '
+        'but never counts it', () async {
+      final web = AnswersInTurn([bodyNotKept('m\u{FFFD}2')]);
+      final out = await postInOrder(web, granted);
+      final stopped = out as StoppedPartway<List<PostedMessage>>;
+      expect(
+        stopped.why,
+        'message 1 of 3 answered 200 with id m\u{FFFD}2, which is no message '
+        'id, and its body didn\'t read; it may have posted: body is not '
+        'UTF-8',
+      );
+      expect(stopped.done, isNull);
+    });
+
+    test(
+      'its outcome reads back as reply-to-own-conversation writes it',
+      () async {
+        final action = ReplyToTake(EntryId.parse('d1' * 32)!, granted);
+        final out = await action.carryOut(
+          AnswersInTurn([
+            answeredWith('m1'),
+            answeredWith('m2'),
+            answeredWith('m3'),
+          ]),
+        );
+        final json = JsonValue.decode(
+          jsonEncode(out.toJson((output) => output.toJson())),
+        );
+        final back = Program.replyToOwnConversation.outcomeFromJson(json);
+        expect((back as Ran<List<PostedMessage>>).output, [
+          postedAs('m1'),
+          postedAs('m2'),
+          postedAs('m3'),
+        ]);
+      },
+    );
   });
 
   group('sending in order', () {
@@ -250,7 +548,7 @@ void main() {
     final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
     final me = UserId.parse(4242)!;
     final other = UserId.parse(4343)!;
-    final entries = WebRequestTakeEntries(run, me, logged.add);
+    final entries = WebRequestTakeEntries(run, me, logged.add, replyingAs: {});
 
     test('serves the web driver, as this run', () {
       final serving = entries.serving;
