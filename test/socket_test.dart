@@ -214,7 +214,7 @@ void main() {
     await start();
     final answer = await raw(jsonEncode(wire()..remove('redirects')));
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('redirects: missing'));
+    expect(answer, contains('`redirects` is not present'));
     expect(sent, isEmpty);
   });
 
@@ -223,7 +223,7 @@ void main() {
     await start();
     final answer = await raw(jsonEncode(wire()..remove('keeps')));
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('keeps: missing'));
+    expect(answer, contains('`keeps` is not present'));
     expect(sent, isEmpty);
   });
 
@@ -271,7 +271,10 @@ void main() {
       ),
     );
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('redirects: cannot be granted to this request'));
+    expect(
+      answer,
+      contains('`redirects` is not a rule this request can be granted under'),
+    );
     expect(sent, isEmpty);
   });
 

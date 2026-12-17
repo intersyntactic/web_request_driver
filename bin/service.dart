@@ -37,11 +37,11 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:is_airlock_api/is_airlock_api.dart' show UnitRun, WebDriver;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show ServingRefused;
+    show ServingRefused, UnitRun, WebDriver;
 import 'package:is_logbook_client/is_logbook_client.dart';
-import 'package:is_logbook_format/is_logbook_format.dart' show DriverName;
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
+    show DriverName;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 
@@ -129,22 +129,15 @@ Future<void> _takeFromTheLogbook(
   final number = _ownUid();
   final user =
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
-  final replyingAs = signInsThatCanReply(signIns);
   final takeLoop = takeLoopOfAllowedWebActions(
-    entries: WebRequestTakeEntries(
-      run,
-      user,
-      stdout.writeln,
-      replyingAs: replyingAs,
-    ),
+    entries: WebRequestTakeEntries(run, user, stdout.writeln),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,
     web: WebRequestSender(signIns, log: stdout.writeln),
   );
   stdout.writeln(
     'taking web requests allowed to ${WebDriver.web.name} from the logbook '
-    'as uid $number, run ${run.id}, sign-ins: ${signIns.keys.join(' ')}, '
-    'replying as: ${replyingAs.isEmpty ? 'none' : replyingAs.join(' ')}',
+    'as uid $number, run ${run.id}, sign-ins: ${signIns.keys.join(' ')}',
   );
   // close() waits for the requests already going out and their outcomes,
   // so a stop mid-request records what was done rather than leaving the

@@ -3,12 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checked_json/checked_json.dart';
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 import 'credential.dart';
+import 'logbook_web_requests.dart' show recordable;
 import 'socket_over_raw_socket.dart';
 import 'web_request_sender.dart';
 
@@ -202,7 +205,7 @@ final class WebRequestDriver {
           // Strict: a request is carried out exactly as the airlock wrote
           // it, or not at all.
           decoded = decodeGrantedRequest(
-            jsonDecode(utf8.decode(request.takeBytes())),
+            JsonValue.decode(utf8.decode(request.takeBytes())),
           );
         } on FormatException catch (e) {
           await _answer(socket, NothingRan('not a request: ${e.message}'));
@@ -226,13 +229,12 @@ final class WebRequestDriver {
     }
   }
 
-  static Future<void> _answer(
-    Socket socket,
-    Outcome<WebResponse> outcome,
-  ) async {
+  Future<void> _answer(Socket socket, Outcome<WebResponse> outcome) async {
     try {
       socket.add(
-        utf8.encode('${jsonEncode(outcome.toJson(encodeWebResponse))}\n'),
+        utf8.encode(
+          '${jsonEncode(recordable(outcome, encodeWebResponse, _log))}\n',
+        ),
       );
       await socket.close();
     } on SocketException {

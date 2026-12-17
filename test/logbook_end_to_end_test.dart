@@ -3,16 +3,23 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart' show JsonValue;
-import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_action_vocabulary/is_action_vocabulary.dart' show Action;
+import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
+    show ActionProposedByAgentLoop, ProposalOfAction, ProposedForTheModelCall;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show PostedMessage, PostedUnderWebAddress, ReplyContent, ReplyText;
+    show PostedMessage, PostedUnderWebAddress;
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
+    show DriverProcessServing, UnitRun, WebDriver;
+import 'package:is_driver_version_check/is_driver_version_check.dart'
+    show DriverVersion, DriverVersionExpectedBody;
 import 'package:is_logbook/is_logbook.dart';
 import 'package:is_logbook/service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
-import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
+    show Kind, SenderWritableKind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
-import 'package:is_shapes/is_shapes.dart' show EntryId;
+import 'package:is_node_vocabulary/is_node_vocabulary.dart' show EntryId;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
@@ -22,13 +29,29 @@ import 'package:test/test.dart';
 import 'decisions_for_tests.dart';
 import 'start_driver.dart';
 
+/// This test's own process, which lives as long as the logbook it runs.
+final class _ThisProcess implements DriverProcess {
+  const _ThisProcess();
+
+  @override
+  ProcessLife life() => Alive(pid);
+
+  @override
+  void close() {}
+}
+
 /// The driver against a real logbook service: the loop's trajectory and
-/// proposal, the airlock's allow, then the driver's serving entry, take and
+/// proposal, the flight director's allow, then the driver's serving entry, take and
 /// outcome, each written and read over the sockets, the request sent to a
 /// fake site under a real sign-in.
 void main() {
   final user = Process.runSync('id', ['-un']).stdout.toString().trim();
   final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
+  // Where systemd runs the driver, which neither CI nor a Mac does.
+  final version = DriverVersion.parse(
+    '0::/system.slice/system-version_${'a' * 40}_${'b' * 12}.slice/'
+    'intersyntactic-web-driver.service',
+  )!;
   final api = Origin.parse('https://api.example')!;
   final cam = SignIn.parse('cam-graph')!;
   final chat = SignIn.parse('chat-for-tests')!;
@@ -40,13 +63,11 @@ void main() {
         'origins': ['$api'],
       }),
     ),
-    // As the Bot Connector answers a posted activity: {"id": ...}.
     chat: Credential.parse(
       jsonEncode({
         'kind': 'bearer-token',
         'token': 'the-chat-secret',
         'origins': ['https://chat.example'],
-        'created': 'id',
       }),
     ),
   };
@@ -66,16 +87,27 @@ void main() {
       SenderTable.parse(
         utf8.encode(
           '$user users-assigned-to-trajectory '
-          'action-proposed-by-agent-loop airlock-decision-on-action take '
-          'outcome-of-proposed-action driver-process-serving\n'
-          'reads: $user *\n',
+          'action-proposed-by-agent-loop flight-director-decision-on-action take '
+          'outcome-of-proposed-action driver-process-serving '
+          'driver-version-expected\n'
+          'reads: $user *\n'
+          'driver: web-driver $user=intersyntactic-web-driver.service\n',
         ),
       ),
       File('${dir.path}/w.sock'),
       readSocket: File('${dir.path}/r.sock'),
+      readDriverProcess: (_) =>
+          DriverProcessRead.of(const _ThisProcess(), version)!,
     );
     writer = LogbookWriter('${dir.path}/w.sock');
     reader = LogbookReader('${dir.path}/r.sock');
+    // As a deploy writes it: a take from any other version is refused.
+    final expected = await writer.write(
+      Kind.driverVersionExpected,
+      DriverVersionExpectedBody(WebDriver.web.name, version).encode(),
+      previous: null,
+    );
+    expect(expected, isA<Written>());
   });
 
   tearDown(() async {
@@ -83,8 +115,12 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<ObjectId> write(String kind, List<int> body, {ObjectId? after}) async {
-    final result = await writer.write(Kind.parse(kind)!, body, previous: after);
+  Future<ObjectId> write(
+    SenderWritableKind kind,
+    List<int> body, {
+    ObjectId? after,
+  }) async {
+    final result = await writer.write(kind, body, previous: after);
     return switch (result) {
       Written(:final entry) => entry,
       final other => throw StateError('$kind: $other'),
@@ -99,15 +135,14 @@ void main() {
     throw StateError('the subscription to $kind ended');
   }
 
-  /// The trajectory, the loop's proposal of [program] on [input], and the
-  /// airlock's allow of it, in order on one chain. Returns the proposal.
-  Future<ObjectId> allowed<I, O extends Object>(
-    Program<I, O> program,
-    I input, {
+  /// The trajectory, the loop's proposal of [action], and the flight
+  /// director's allow of it, in order on one chain. Returns the proposal.
+  Future<ObjectId> allowed(
+    Action<Object> action, {
     ResponseBodyRule keeps = const KeepsWholeBody(),
   }) async {
     final trajectory = await write(
-      'users-assigned-to-trajectory',
+      Kind.usersAssignedToTrajectory,
       utf8.encode(
         '{"trajectory":"${trajectoryForTests.hex}","mission":"${'b1' * 32}",'
         '"loopUser":"$myUid","suit":"5004"}',
@@ -115,12 +150,12 @@ void main() {
     );
     final proposal = await write(
       ActionProposedByAgentLoop.kind,
-      utf8.encode(program.proposal(input, at: ProposedForTheModelCall.at(0))),
+      utf8.encode(action.proposal(at: ProposedForTheModelCall.at(0))),
       after: trajectory,
     );
-    final allow = decided(program, input, keeps: keeps, previous: trajectory);
+    final allow = decided(action, keeps: keeps, previous: trajectory);
     expect(allow.proposed, EntryId.parse(proposal.hex));
-    await write(AirlockDecisionOnAction.kind, allow.body);
+    await write(Kind.flightDirectorDecisionOnAction, allow.body);
     return proposal;
   }
 
@@ -131,7 +166,7 @@ void main() {
   ) async {
     final logged = <String>[];
     final takeLoop = takeLoopOfAllowedWebActions(
-      entries: WebRequestTakeEntries(run, me, logged.add, replyingAs: {chat}),
+      entries: WebRequestTakeEntries(run, me, logged.add),
       subscribe: reader.subscribe,
       write: writer.write,
       web: WebRequestSender(signIns, http: callingFake(site)),
@@ -165,13 +200,7 @@ void main() {
   test('takes an allowed fetch, sends it signed, and records the response '
       'after its take', () async {
     final proposal = await allowed(
-      Program.fetch,
-      WebFetch(
-        api,
-        path: WebPath.parse('/me/drive')!,
-        signIn: cam,
-        keep: BodyToKeep.text,
-      ),
+      fetchOf(api, path: WebPath.parse('/me/drive')!, signIn: cam),
     );
     final taken = await takeOne(
       (method, url, headers, body, maxBytes) =>
@@ -179,7 +208,7 @@ void main() {
     );
 
     expect(taken.proposed, EntryId.parse(proposal.hex));
-    final out = Program.fetch.outcomeFromJson(taken.result);
+    final out = fetchOf(api).outcomeFromJson(taken.result);
     final response = (out as Ran<WebResponse>).output as SuccessfulResponse;
     expect((response.body as TextBody).text, '{"id":"drive-1"}');
     expect(asked.single.method, Method.get);
@@ -201,12 +230,7 @@ void main() {
     final take = (await reader.get(taken.outcome.previous!)) as GotEntry;
     expect(take.entry.kind, Kind.take);
     expect(
-      WebRequestTakeEntries(
-        run,
-        me,
-        (_) {},
-        replyingAs: {},
-      ).readTake(take.entry)!.byThisUnit,
+      WebRequestTakeEntries(run, me, (_) {}).readTake(take.entry)!.byThisUnit,
       isTrue,
     );
 
@@ -218,13 +242,7 @@ void main() {
 
   test('records only the fields a fetch\'s grant keeps', () async {
     await allowed(
-      Program.fetch,
-      WebFetch(
-        api,
-        path: WebPath.parse('/me/drive')!,
-        signIn: cam,
-        keep: BodyToKeep.text,
-      ),
+      fetchOf(api, path: WebPath.parse('/me/drive')!, signIn: cam),
       keeps: KeepsJsonFields(
         JsonFieldsToKeep.of({JsonFieldName.parse('id')!: const KeptScalar()})!,
       ),
@@ -239,7 +257,7 @@ void main() {
       ),
     );
 
-    final out = Program.fetch.outcomeFromJson(taken.result);
+    final out = fetchOf(api).outcomeFromJson(taken.result);
     final response = (out as Ran<WebResponse>).output as SuccessfulResponse;
     expect(jsonDecode((response.body as TextBody).text), {'id': 'drive-1'});
     expect(utf8.decode(taken.outcome.body), isNot(contains('dl.example')));
@@ -254,10 +272,12 @@ void main() {
       signIn: cam,
       body: RequestBody('{}', ContentType.json),
     );
-    await allowed(
-      Program.makeWebRequests,
-      ChangingRequests.of([post('/one'), post('/two'), post('/three')])!,
-    );
+    final requests = webRequestsOf([
+      post('/one'),
+      post('/two'),
+      post('/three'),
+    ]);
+    await allowed(requests);
     final taken = await takeOne(
       // wire-ok: the fake answers by the path it was asked for.
       (method, url, headers, body, maxBytes) => url.path == '/two'
@@ -266,7 +286,7 @@ void main() {
     );
 
     expect([for (final a in asked) a.url.path], ['/one', '/two']);
-    final out = Program.makeWebRequests.outcomeFromJson(taken.result);
+    final out = requests.outcomeFromJson(taken.result);
     final stopped = out as StoppedPartway<List<WebResponse>>;
     expect(stopped.why, startsWith('request 2 of 3: 403'));
     expect(
@@ -275,12 +295,10 @@ void main() {
     );
   });
 
-  test('takes an allowed reply, posts each message as its sign-in, and '
+  test('takes an allowed post, posts each message as its sign-in, and '
       'records what each posted', () async {
-    final proposal = await allowed(
-      Program.replyToOwnConversation,
-      ReplyContent(text: ReplyText.parse('first\nsecond')!),
-    );
+    final post = postOf('first\nsecond');
+    final proposal = await allowed(post);
     var n = 0;
     final taken = await takeOne(
       (method, url, headers, body, maxBytes) =>
@@ -300,7 +318,7 @@ void main() {
       {for (final a in asked) a.headers['authorization']},
       {'Bearer the-chat-secret'},
     );
-    final out = Program.replyToOwnConversation.outcomeFromJson(taken.result);
+    final out = post.outcomeFromJson(taken.result);
     expect(
       [
         for (final m in (out as Ran<List<PostedMessage>>).output)
@@ -311,20 +329,18 @@ void main() {
   });
 
   test(
-    'a reply answered 2xx with a body that is not JSON may have posted',
+    'a post answered 2xx with a body that is not JSON may have posted',
     () async {
-      await allowed(
-        Program.replyToOwnConversation,
-        ReplyContent(text: ReplyText.parse('only')!),
-      );
+      final post = postOf('only');
+      await allowed(post);
       final taken = await takeOne(
         (method, url, headers, body, maxBytes) =>
             answering(200, 'ok', method, url, headers),
       );
-      final out = Program.replyToOwnConversation.outcomeFromJson(taken.result);
+      final out = post.outcomeFromJson(taken.result);
       final stopped = out as StoppedPartway<List<PostedMessage>>;
-      expect(stopped.why, contains('no message id; it may have posted'));
-      expect(stopped.done, isNull);
+      expect(stopped.why, contains('200 with no body kept as text'));
+      expect(stopped.done, isEmpty);
     },
   );
 }

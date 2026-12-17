@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:checked_json/checked_json.dart'
+    show replaceNonInterchangeCharacters;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
@@ -366,7 +368,17 @@ final class WebRequestSender implements CarriesOutWebRequests {
       done: null,
     ),
     (BodyToKeep.text, final KeepsJsonFields rule, final kept?) => Ran(
-      rule.keepFrom(kept),
+      switch (rule.keepFrom(kept)) {
+        TextBody(:final text) => TextBody(
+          replaceNonInterchangeCharacters(text),
+        ),
+        final body &&
+            (NoBody() ||
+                BytesBody() ||
+                BodyNotKept() ||
+                BodyTooLargeToRecord()) =>
+          body,
+      },
     ),
     // GrantedRequest.under refuses this pairing; said here too, so a
     // request for bytes never gets text back.
@@ -386,7 +398,8 @@ final class WebRequestSender implements CarriesOutWebRequests {
         bytes[1] == 0xbb &&
         bytes[2] == 0xbf;
     try {
-      return Ran(TextBody('${bom ? '\u{feff}' : ''}${utf8.decode(bytes)}'));
+      final text = '${bom ? '\u{feff}' : ''}${utf8.decode(bytes)}';
+      return Ran(TextBody(replaceNonInterchangeCharacters(text)));
     } on FormatException {
       return const StoppedPartway(why: 'body is not UTF-8', done: null);
     }
@@ -482,15 +495,16 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
   /// protocol's own, so every token service gives it.
-  static final _oauthError = ReplyField.parse('error')!;
+  static final _oauthError = ResponseField.parse('error')!;
 
   /// A reason short enough to keep for good; a field that holds more than a
-  /// word or two was named by mistake.
+  /// word or two was named by mistake. A cut between the two halves of a
+  /// surrogate pair leaves U+FFFD, never half a character.
   static String? _word(String? reason) => reason == null
       ? null
       : reason.length <= 200
       ? reason
-      : '${reason.substring(0, 200)}…';
+      : '${replaceNonInterchangeCharacters(reason.substring(0, 200))}…';
 
   /// [ProposedRequest.path] appended to its origin, or null when the result
   /// names another site. [WebPath] already cannot, so this is the backstop
