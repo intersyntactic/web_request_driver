@@ -4,16 +4,18 @@ import 'dart:typed_data';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart';
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
+    show FileDriver;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, RuleName, TrajectoryId;
-import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
+import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
+    show Suit;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
-import 'package:test/test.dart';
 
 final _suit = Suit.parse('suit-1')!;
 
@@ -28,56 +30,72 @@ final byRow = AllowedByRow(
 /// The sign-in these tests' posts are granted as.
 final postingAs = SignIn.parse('chat-for-tests')!;
 
-/// The flight director's decision on a proposal of [action], made as it
-/// makes one: the proposal read from the bytes the logbook stores, after
-/// [previous], then decided. A fetch or web requests are granted [rule]
-/// and [keeps], or refused with [refused] when given; a read is allowed to
-/// the suit's file driver, and a post to the trajectory's conversation,
-/// under a web address unless [postTo] says otherwise; anything else is
-/// refused. `proposed` is the proposal's entry id.
+/// The flight director's decision on a proposal of [action], built as it
+/// builds one: each allow through its case's `of`, then answering the
+/// bytes the logbook stores for the proposal, after [previous]. A fetch or
+/// web requests are granted [rule] and [keeps], or denied with [refused]
+/// when given; a read is allowed to the suit's file driver, and a post to
+/// the trajectory's conversation, under a web address unless [postTo] says
+/// otherwise; anything else is denied. `proposed` is the proposal's entry
+/// id.
 ({Uint8List body, EntryId proposed}) decided(
   Action<Object> action, {
   RedirectRule rule = const FollowsNoRedirect(),
   ResponseBodyRule keeps = const KeepsWholeBody(),
   DenialReason? refused,
   ObjectId? previous,
-  PostEndpointWithWriter? postTo,
+  PostGrantForTests? postTo,
 }) {
   final stored = utf8.encode(
     '${ActionProposedByAgentLoop.kind}\n${previous?.hex ?? '-'}\n'
     '${action.proposal(at: ProposedForTheModelCall.at(0))}',
   );
-  final proposal = switch (ProposalToDecide.read(stored, (
-    id: trajectoryForTests,
-    suit: _suit,
-    post: postTo ?? underWebAddressForTests,
-  ))) {
-    final ProposalToDecide p => p,
-    NotAProposalToDecide(:final why) => fail('not a proposal: $why'),
+  final validUntil = DateTime.utc(2099);
+  const reliedOn = <EntryId>[];
+  final Decision decision = switch ((action, refused)) {
+    (_, final reason?) => Deny.of(action, reason, reliedOn),
+    (FetchAction(:final fetch), null) => AllowedFetch.of(
+      GrantedFetch.of(fetch, rule, keeps, byRow)!,
+      validUntil: validUntil,
+      reliedOn: reliedOn,
+    ),
+    (MakeWebRequestsAction(:final requests), null) => AllowedWebRequests.of(
+      GrantedWebRequests.of([
+        for (final r in requests.requests)
+          (request: r, rule: rule, keeps: keeps, by: byRow),
+      ])!,
+      validUntil: validUntil,
+      reliedOn: reliedOn,
+    ),
+    (ReadAction(:final path), null) => AllowedRead.of(
+      path,
+      by: null,
+      driver: FileDriver(_suit),
+      validUntil: validUntil,
+      reliedOn: reliedOn,
+    ),
+    (PostAction(:final content), null) => AllowedPost.of(
+      (postTo ?? underWebAddressForTests)(content),
+      by: byRow,
+      validUntil: validUntil,
+      reliedOn: reliedOn,
+    ),
+    _ => Deny.of(action, const RefusedByRules('not in these tests'), reliedOn),
   };
-  const notHere = Refuse(RefusedByRules('not in these tests'));
-  final decision = proposal.decided(
-    validUntil: DateTime.utc(2099),
-    blocked: {},
-    modelDriverOf: (_) => fail('no model call in these tests'),
-    onRead: (_) => const GrantRead(by: null),
-    onWrite: (_) => notHere,
-    onRun: (_) => notHere,
-    onWebRequests: (_) => switch (refused) {
-      final reason? => Refuse(reason),
-      null => GrantWebRequests(
-        ruleFor: (_) => (rule: rule, keeps: keeps, by: byRow),
-      ),
-    },
-    onFetch: (_) => switch (refused) {
-      final reason? => Refuse(reason),
-      null => GrantFetch(rule: rule, keeps: keeps, by: byRow),
-    },
-    onModelCall: (_) => notHere,
-    onPost: (_) => GrantPost(signIn: postingAs, by: byRow),
+  final entry = FlightDirectorDecisionOnAction.answering(
+    stored,
+    trajectory: trajectoryForTests,
+    place: ProposedForTheModelCall.at(0),
+    decision: decision,
   );
-  return (body: decision.toEntryBody(), proposed: proposal.id);
+  return (body: entry.toEntryBody(), proposed: entry.proposed);
 }
+
+/// A post's content granted to go to one endpoint as [postingAs], drawn by
+/// that endpoint's writer.
+typedef PostGrantForTests = GrantToPostAsWebRequests Function(
+  PostContent content,
+);
 
 /// A post of [text] to the trajectory's own conversation.
 PostAction postOf(String text) =>
@@ -130,15 +148,21 @@ final pinnedReadingRule = CreationReadingRule.of(
 
 /// The trajectory's own conversation, under a web address, posting each
 /// line of a post as one request.
-final underWebAddressForTests = UnderWebAddressWithWriter(
-  PostsUnderWebAddress(
+PostGrantForTests get underWebAddressForTests => (content) {
+  final to = PostsUnderWebAddress(
     AddressPrefix.of(
       Origin.parse('https://chat.example')!,
       PathPrefix.parse('/chats/1/')!,
     ),
-  ),
-  const _PostsEachLine(),
-);
+  );
+  const writer = _PostsEachLine();
+  return GrantToPostUnderWebAddress.of(
+    to,
+    asSignIn: postingAs,
+    drawn: writer.draw(to, trajectoryForTests, content),
+    readingRule: writer.readingRule,
+  )!;
+};
 
 final class _PostsEachLine implements WritesPostRequests<PostsUnderWebAddress> {
   const _PostsEachLine();
@@ -165,16 +189,22 @@ final class _PostsEachLine implements WritesPostRequests<PostsUnderWebAddress> {
 
 /// A conversation that pins its channel in the body, such as Slack's, and a
 /// writer that posts the whole text as one message.
-final pinnedPostForTests = PinnedBodyWithWriter(
-  PostsWithPinnedBodyFields.at(
+PostGrantForTests get pinnedPostForTests => (content) {
+  final to = PostsWithPinnedBodyFields.at(
     origin: Origin.parse('https://pinned.example')!,
     path: WebPath.parse('/api/post')!,
     pinned: PinnedBodyFields.pinning({
       BodyFieldName.parse('channel')!: 'C1',
     }, textField: BodyFieldName.parse('text')!)!,
-  )!,
-  const _PinnedWholeText(),
-);
+  )!;
+  const writer = _PinnedWholeText();
+  return GrantToPostWithPinnedBody.of(
+    to,
+    asSignIn: postingAs,
+    pieces: writer.draw(to, trajectoryForTests, content),
+    readingRule: writer.readingRule,
+  )!;
+};
 
 final class _PinnedWholeText implements WritesPinnedBodyPostRequests {
   const _PinnedWholeText();

@@ -34,13 +34,19 @@ newest version of every dependency for r4.
   post stopped with no message known to have posted records `done` as
   null. An outcome that can't be written as it was keeps a `NothingRan`
   as one, its reason cleaned.
-- Dependencies: checked_json ^0.7.5, is_conversation_vocabulary ^0.13.0,
-  is_driver_unit_take_loop ^0.6.0, is_driver_version_check ^0.10.0,
+- Reads its allows as the driver every suit shares, so none is skipped
+  for belonging to another wearing of a suit; one that came would be
+  logged and skipped.
+- A kept whole number from 2^53 up is recorded as not fitting at its
+  path (is_web_request_vocabulary 0.12.1), and a JSON body with an object
+  of more than 512 keys is refused before it is decoded.
+- Dependencies: checked_json ^0.7.6, is_conversation_vocabulary ^0.13.0,
+  is_driver_unit_take_loop ^0.8.0, is_driver_version_check ^0.10.0,
   is_flight_director_entries ^0.1.0, is_logbook_client ^0.16.0,
   is_logbook_vocabulary ^0.11.0 (for is_logbook_format), is_node_vocabulary
   ^0.1.0 (for is_shapes), is_outcome_vocabulary ^0.5.0,
   is_unix_socket_user_check ^0.5.0, is_web_address_vocabulary ^0.4.2 and
-  is_web_request_vocabulary ^0.12.0. `UserId` is exported from
+  is_web_request_vocabulary ^0.12.1. `UserId` is exported from
   is_logbook_vocabulary. is_teams_module is no longer a dev dependency.
 
 ## 0.18.2

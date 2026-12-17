@@ -41,7 +41,7 @@ sealed class WebActionToTake {
     try {
       decided = FlightDirectorDecisionOnAction.readForDriver(
         entry.body,
-        WebDriver.web,
+        const DriverSharedBySuits.web(WebDriver.web),
       );
     } on FormatException catch (e) {
       log('decision ${entry.id.hex}: unreadable: ${e.message}');
@@ -49,6 +49,14 @@ sealed class WebActionToTake {
     }
     switch (decided) {
       case NotForThisDriver():
+        return null;
+      // Only a suit's driver reads by wearing, so this can't come to the
+      // web driver; skipped, as the flight director asks, if it does.
+      case NotForThisWearing(:final decidedFor):
+        log(
+          'decision ${entry.id.hex}: decided for trajectory '
+          '${decidedFor.hex}, not this wearing',
+        );
         return null;
       case ForThisDriver(:final entry, :final allow):
         switch (allow) {

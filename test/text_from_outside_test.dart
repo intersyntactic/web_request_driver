@@ -135,7 +135,7 @@ void main() {
     expect(kept.toJson(), {'id': 'a\u{FFFD}\u{FFFD}'});
   });
 
-  test('a kept whole number from 2^53 up is recorded, and the driver stays '
+  test('a kept whole number from 2^53 up does not fit, and the driver stays '
       'up', () async {
     body = '{"id":9007199254740993,"other":1}';
     final out = successful(
@@ -149,7 +149,10 @@ void main() {
         ),
       ),
     );
-    expect(jsonEncode(encodeWebResponse(out)), contains('9007199254740993'));
+    expect(
+      (out.body as BodyDoesNotFitFields).at,
+      JsonPath([JsonKey(JsonFieldName.parse('id')!)]),
+    );
   });
 
   test('a reason is read only from a body short enough to read '
