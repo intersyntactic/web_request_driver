@@ -225,9 +225,11 @@ Future<Outcome<List<WebResponse>>> sendInOrder(
 }
 
 /// [post]'s requests, in order, through [web], read as the messages they
-/// posted by the grant's own reading rule. It stops at the first request
-/// that rule doesn't read as having created something, since what comes
-/// after may depend on it; the requests not sent are named in the outcome.
+/// posted by the grant's own reading. It stops at the first request not
+/// read as a message the grant takes, since what comes after may depend on
+/// it; the requests not sent are named in the outcome. A stop with no
+/// message known to have posted has `done` null, since an empty list would
+/// say it is known that none did.
 Future<Outcome<List<PostedMessage>>> postInOrder(
   CarriesOutWebRequests web,
   GrantToPostAsWebRequests post,
@@ -236,9 +238,19 @@ Future<Outcome<List<PostedMessage>>> postInOrder(
   for (final request in post.requests) {
     final outcome = await web.carryOutWebRequest(request);
     sent.add(outcome);
-    if (post.readingRule.outcomeOf([outcome]) is! Ran) break;
+    final posted = switch (post.outcomeOf(sent)) {
+      Ran(:final output) => output.length,
+      StoppedPartway(:final done) => done?.length ?? 0,
+      NothingRan() => 0,
+    };
+    final created = post.readingRule.outcomeOf([outcome]) is Ran;
+    if (!created || posted != sent.length) break;
   }
-  return post.outcomeOf(sent);
+  return switch (post.outcomeOf(sent)) {
+    StoppedPartway(:final why, done: [], :final whatWouldFixIt) =>
+      StoppedPartway(why: why, done: null, whatWouldFixIt: whatWouldFixIt),
+    final outcome && (Ran() || NothingRan() || StoppedPartway()) => outcome,
+  };
 }
 
 /// The decision, take, serving and outcome entries of one web driver
@@ -308,8 +320,10 @@ final class WebRequestTakeEntries
 }
 
 /// [outcome] as JSON, or, when it holds what JSON can't (text the driver
-/// failed to clean), a [StoppedPartway] saying it couldn't be recorded: a
-/// record is always written, and it never claims nothing ran.
+/// failed to clean), one that can always be written: a [NothingRan] with
+/// its why cleaned, still safe to retry, and anything else a
+/// [StoppedPartway] saying it couldn't be recorded, never claiming nothing
+/// ran.
 Object? recordable<O extends Object>(
   Outcome<O> outcome,
   Object? Function(O output) outputToJson,
@@ -320,10 +334,17 @@ Object? recordable<O extends Object>(
   } on FormatException catch (e) {
     final why = replaceNonInterchangeCharacters(e.message);
     log('outcome not recordable as it was: $why');
-    return StoppedPartway<O>(
-      why: 'its outcome could not be recorded: $why',
-      done: null,
-    ).toJson(outputToJson).toJson();
+    final Outcome<O> recordable = switch (outcome) {
+      NothingRan(why: final nothing, :final whatWouldFixIt) => NothingRan(
+        replaceNonInterchangeCharacters(nothing),
+        whatWouldFixIt: whatWouldFixIt,
+      ),
+      Ran() || StoppedPartway() => StoppedPartway<O>(
+        why: 'its outcome could not be recorded: $why',
+        done: null,
+      ),
+    };
+    return recordable.toJson(outputToJson).toJson();
   }
 }
 

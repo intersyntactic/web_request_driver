@@ -33,6 +33,7 @@ void main() {
     ),
   };
   const nonCharacter = '\u{FDD0}';
+  final ok200 = ResponseStatus.parse(200)! as SuccessfulStatus;
   // Six ASCII characters on the wire; a lone surrogate once decoded.
   const escapedSurrogate = r'\uDEAD';
 
@@ -192,11 +193,15 @@ void main() {
     final proposed = EntryId.parse('d1' * 32)!;
     final action = FetchToTake(proposed, fetch());
 
-    test('is recorded as stopped partway, saying it could not be '
-        'recorded', () {
+    test('one that ran is recorded as stopped partway, saying it could not '
+        'be recorded', () {
       final entry = entries.outcome(
         action,
-        const NothingRan('a why with a $nonCharacter in it'),
+        Ran(
+          Fetched(
+            SuccessfulResponse(ok200, body: const TextBody(nonCharacter)),
+          ),
+        ),
       );
       final read = readOutcomeOfProposedAction(utf8.decode(entry.body))!;
       expect(read.proposed, proposed);
@@ -208,7 +213,8 @@ void main() {
       expect(out.done, isNull);
     });
 
-    test('is answered on the socket the same way', () {
+    test('one where nothing ran stays nothing ran, its why cleaned, on the '
+        'socket too', () {
       final logged = <String>[];
       final json = recordable<WebResponse>(
         const NothingRan('a why with a $nonCharacter in it'),
@@ -216,7 +222,7 @@ void main() {
         logged.add,
       );
       final out = Outcome.fromJson(JsonValue.parse(json), decodeWebResponse);
-      expect(out, isA<StoppedPartway<WebResponse>>());
+      expect((out as NothingRan).why, 'a why with a \u{FFFD} in it');
       expect(logged.single, startsWith('outcome not recordable as it was'));
     });
   });

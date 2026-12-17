@@ -149,7 +149,9 @@ address that isn't public (a proxy resolves names itself, so it has to
 do the check). Every kind also takes two optional response fields, each a
 path of keys such as `error.code` or `messages.0.id` (a number indexes a list): `created`, naming what a 2xx
 response made, and `refusedBecause`, naming why a non-2xx response refused. Either
-reads text, or a whole number as its digits.
+reads text, or a whole number as its digits, from a body of at most 64 KiB
+that checked_json reads: a longer body, or one with a key twice or a number
+from 2^53 up anywhere in it, gives neither.
 
 A kind may also take `pathPrefixes`, an object from some of its `origins`
 to the path prefixes it reaches there. A request, and every redirect that

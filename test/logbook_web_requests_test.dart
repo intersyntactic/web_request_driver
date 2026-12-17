@@ -240,7 +240,15 @@ void main() {
       expect(web.asked, [one]);
       final stopped = out as StoppedPartway<List<PostedMessage>>;
       expect(stopped.why, contains('503'));
-      expect(idsOf(stopped.done), isEmpty);
+      expect(stopped.done, isNull);
+    });
+
+    test('an id the grant can\'t take as a message stops the post', () async {
+      final web = AnswersInTurn([answeredWith('has a space')]);
+      final out = await postInOrder(web, granted);
+      expect(web.asked, [one]);
+      expect(out, isA<StoppedPartway<List<PostedMessage>>>());
+      expect((out as StoppedPartway<List<PostedMessage>>).done, isNull);
     });
 
     test('a 2xx with no id may have posted, and stops the post', () async {
@@ -262,19 +270,18 @@ void main() {
       expect(stopped.why, contains('timed out'));
     });
 
-    test('a 2xx whose body then failed to keep stops the post, its id '
-        'kept', () async {
+    test('a 2xx whose body then failed to keep may have posted, and stops '
+        'the post', () async {
       final web = AnswersInTurn([
         answeredWith('m1'),
-        StoppedPartway(
-          why: 'body is not UTF-8',
-          done: SuccessfulResponse(ok, body: const TextBody('{"id":"m2"}')),
-        ),
+        // As the sender gives one: the 2xx, without the body it couldn't
+        // keep.
+        StoppedPartway(why: 'body is not UTF-8', done: SuccessfulResponse(ok)),
       ]);
       final out = await postInOrder(web, granted);
       expect(web.asked, [one, two]);
       final stopped = out as StoppedPartway<List<PostedMessage>>;
-      expect(idsOf(stopped.done), ['m1', 'm2']);
+      expect(idsOf(stopped.done), ['m1']);
     });
 
     test('its outcome is the grant\'s own reading of what was sent', () async {

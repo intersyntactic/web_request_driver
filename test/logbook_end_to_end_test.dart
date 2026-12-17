@@ -352,7 +352,7 @@ void main() {
       final out = post.outcomeFromJson(taken.result);
       final stopped = out as StoppedPartway<List<PostedMessage>>;
       expect(stopped.why, contains('200 with no body kept as text'));
-      expect(stopped.done, isEmpty);
+      expect(stopped.done, isNull);
     },
   );
 }

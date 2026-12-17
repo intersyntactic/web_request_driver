@@ -28,7 +28,12 @@ newest version of every dependency for r4.
   `ResponseField`. `WebRequestTakeEntries` takes no `replyingAs`.
 - A credential file and a response field are read through checked_json:
   a body it refuses (a number from 2^53 up, a key twice) gives no created
-  id and no reason.
+  id and no reason, and so does a body over 64 KiB, whose decode a site
+  could make slow (field names that share one hash).
+- A post stops at the first message whose id the grant can't take, and a
+  post stopped with no message known to have posted records `done` as
+  null. An outcome that can't be written as it was keeps a `NothingRan`
+  as one, its reason cleaned.
 - Dependencies: checked_json ^0.7.5, is_conversation_vocabulary ^0.13.0,
   is_driver_unit_take_loop ^0.6.0, is_driver_version_check ^0.10.0,
   is_flight_director_entries ^0.1.0, is_logbook_client ^0.16.0,

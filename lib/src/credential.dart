@@ -49,7 +49,10 @@ sealed class Credential {
       json = JsonObject.decode(raw);
     } on FormatException {
       // Its message can quote the file, secret and all.
-      throw const FormatException('credential is not a JSON object');
+      throw const FormatException(
+        'credential is not a JSON object checked_json reads (not JSON, not an '
+        'object, a key twice, a number from 2^53 up, or a noncharacter)',
+      );
     }
     final origins = switch (json['origins']) {
       final List<Object?> list when list.isNotEmpty => {
@@ -254,8 +257,8 @@ final class ResponseField {
       };
 
   /// The most UTF-16 code units of a body [read] reads a field from: far
-  /// more than an id or a reason needs, and small enough that no body can
-  /// hold the driver up.
+  /// more than an id or a reason needs, and small enough that no body this
+  /// size can hold the driver up long.
   static const longestBodyRead = 64 * 1024;
 
   /// The non-empty text, or whole number as its digits, at this path in
