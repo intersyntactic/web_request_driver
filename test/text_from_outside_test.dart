@@ -134,6 +134,23 @@ void main() {
     expect(kept.toJson(), {'id': 'a\u{FFFD}\u{FFFD}'});
   });
 
+  test('a kept whole number from 2^53 up is recorded, and the driver stays '
+      'up', () async {
+    body = '{"id":9007199254740993,"other":1}';
+    final out = successful(
+      await carriedOutThenStillUp(
+        fetch(
+          keeps: KeepsJsonFields(
+            JsonFieldsToKeep.of({
+              JsonFieldName.parse('id')!: const KeptScalar(),
+            })!,
+          ),
+        ),
+      ),
+    );
+    expect(jsonEncode(encodeWebResponse(out)), contains('9007199254740993'));
+  });
+
   test('bytes are kept exactly as they came', () async {
     body = 'a${nonCharacter}b';
     final out = successful(
