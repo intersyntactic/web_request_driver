@@ -5,7 +5,7 @@
 /// `WebRequestDriver`):
 ///
 ///     WEB_REQUEST_DRIVER_SOCKET=/run/intersyntactic-web-driver/web-driver.sock \
-///       WEB_REQUEST_DRIVER_CALLER=airlock \
+///       WEB_REQUEST_DRIVER_CALLER=flight-director \
 ///       CREDENTIALS_DIRECTORY=... \
 ///       dart run is_web_request_driver:service
 ///
@@ -13,7 +13,7 @@
 /// carries out.
 ///
 /// From the cutover, as the one unit of the web driver, taking what the
-/// airlock allows it from the logbook, when `DRIVER_NAME` names the driver:
+/// flight director allows it from the logbook, when `DRIVER_NAME` names the driver:
 ///
 ///     DRIVER_NAME=web-driver \
 ///       LOGBOOK_READ_SOCKET=/run/intersyntactic-logbook-read/logbook.sock \
@@ -23,7 +23,7 @@
 ///
 /// Then it needs systemd's `INVOCATION_ID`, writes the driver's serving entry
 /// once its start checks pass, and carries out each fetch and each set of
-/// web requests the airlock allows the driver. The socket's variables must
+/// web requests the flight director allows the driver. The socket's variables must
 /// be unset: a unit names one way. Only an unset `DRIVER_NAME` serves the
 /// socket; set but empty or not the web driver's name, it exits.
 ///

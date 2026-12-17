@@ -17,7 +17,7 @@ import 'web_request_driver.dart';
 /// Carries out granted web requests under named sign-ins. It holds each
 /// sign-in's secret, so it runs only in the driver's own process; both the
 /// socket ([WebRequestDriver]) and the logbook's take loop hand it what
-/// the airlock granted.
+/// the flight director granted.
 final class WebRequestSender implements CarriesOutWebRequests {
   /// Sends under [signIns]. [http], [now] and [log] are `dart:io`'s, the
   /// clock's and silence by default.
@@ -42,12 +42,12 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   static const defaultMaxBodyBytes = 16 * 1024 * 1024;
 
-  /// A token reply is a few hundred bytes; anything near this is not one.
+  /// A token response is a few hundred bytes; anything near this is not one.
   static const _maxTokenBytes = 64 * 1024;
 
   /// For whoever runs the driver, not the logbook: one line per 2xx (site,
   /// status, created id), and a refusal's reason when only its body says
-  /// it, from a non-2xx reply or a token the sign-in service would not issue.
+  /// it, from a non-2xx response or a token the sign-in service would not issue.
   final void Function(String line) _log;
 
   static void _silent(String _) {}
@@ -94,7 +94,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
     if (signIn != null && credential == null) {
       return NothingRan('no sign-in $signIn');
     }
-    // The airlock decides who may go where by name alone; only here is it
+    // The flight director decides who may go where by name alone; only here is it
     // known that a secret would ride along to a site that never issued it.
     if (credential != null && !credential.origins.contains(request.origin)) {
       return NothingRan('$signIn is not for ${request.origin}');
@@ -324,7 +324,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
       '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}';
 
   /// A 1xx, 4xx or 5xx, with the site's reason when the sign-in says where
-  /// its reply keeps one. The body is logged for whoever runs the driver,
+  /// its response keeps one. The body is logged for whoever runs the driver,
   /// by site alone. A host fetched [withoutSignIn] gives neither: its error
   /// can repeat the signed address it was sent, token and all.
   Outcome<WebResponse> _unsuccessful(
@@ -477,7 +477,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
       throw _TokenRefused('token: timed out');
     }
     final bytes = r.body;
-    if (bytes == null) throw _TokenRefused('token: reply too large');
+    if (bytes == null) throw _TokenRefused('token: response too large');
     final body = utf8.decode(bytes, allowMalformed: true);
     if (r.status != 200) {
       // A refusal's body is the service's error, never the token: a 200's
@@ -498,7 +498,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
                 const Duration(minutes: 5),
           ),
         ),
-      _ => throw _TokenRefused('token: unreadable reply'),
+      _ => throw _TokenRefused('token: unreadable response'),
     };
   }
 

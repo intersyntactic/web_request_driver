@@ -59,7 +59,7 @@ void main() {
         body: body,
       ),
     });
-    final (status, reply) = url.path == '/refuse'
+    final (status, answerJson) = url.path == '/refuse'
         ? (
             400,
             {
@@ -69,7 +69,7 @@ void main() {
         : (201, {'id': url.path});
     return (
       status: status,
-      body: utf8.encode(jsonEncode(reply)),
+      body: utf8.encode(jsonEncode(answerJson)),
       location: null,
     );
   }

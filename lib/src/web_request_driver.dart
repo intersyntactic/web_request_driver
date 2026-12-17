@@ -41,7 +41,7 @@ sealed class OutgoingRequest {
   final Uri url;
 
   /// A field value HTTP can carry: it comes only from a parsed credential
-  /// or a token service's reply, and both refuse one that isn't.
+  /// or a token service's response, and both refuse one that isn't.
   final String? authorization;
 }
 
@@ -91,8 +91,8 @@ final class NotConnected extends NothingSent {
 }
 
 /// The web request driver: a service on a Unix socket that only the
-/// airlock's user may call. It runs as its own user, so a sign-in's secret
-/// is readable by this process and no other: not the airlock, not another
+/// flight director's user may call. It runs as its own user, so a sign-in's secret
+/// is readable by this process and no other: not the flight director, not another
 /// driver.
 ///
 /// A caller connects, writes one [GrantedRequest] as JSON
@@ -202,7 +202,7 @@ final class WebRequestDriver {
       } else {
         final GrantedRequest decoded;
         try {
-          // Strict: a request is carried out exactly as the airlock wrote
+          // Strict: a request is carried out exactly as the flight director wrote
           // it, or not at all.
           decoded = decodeGrantedRequest(
             JsonValue.decode(utf8.decode(request.takeBytes())),
@@ -249,8 +249,8 @@ extension MethodOnTheWire on Method {
 }
 
 /// [HttpCall] over `dart:io`, giving up when connecting, or sending the
-/// request and waiting for the reply's headers, takes longer than [quiet]
-/// (ten seconds), or when the reply's body goes [quiet] without a byte. An
+/// request and waiting for the response's headers, takes longer than [quiet]
+/// (ten seconds), or when the response's body goes [quiet] without a byte. An
 /// upload slower than [quiet] in all is given up on too. A redirect is answered, not followed: the driver decides which
 /// to follow, since `dart:io` would send the request to any site and the
 /// logbook would not show it.

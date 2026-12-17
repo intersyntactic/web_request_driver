@@ -62,7 +62,7 @@ Origin hopRefusedTo(Outcome<WebResponse> out) =>
 void main() {
   late List<Call> calls;
   late DateTime clock;
-  late String reply;
+  late String siteBody;
 
   Iterable<Call> tokenCalls() =>
       calls.where((c) => c.url.host == 'auth.example');
@@ -83,7 +83,7 @@ void main() {
           }),
         );
       }
-      return answer(201, reply);
+      return answer(201, siteBody);
     },
   );
 
@@ -105,7 +105,7 @@ void main() {
   setUp(() {
     calls = [];
     clock = DateTime.utc(2026, 11, 18);
-    reply = '{"id":"1:abc"}';
+    siteBody = '{"id":"1:abc"}';
   });
 
   test('signs with a client-credentials token and reads created', () async {
@@ -275,7 +275,7 @@ void main() {
         return url.host == 'auth.example'
             // Fits a Duration, but is past the last date a DateTime holds.
             ? answer(200, '{"access_token":"t","expires_in":9000000000000}')
-            : answer(201, reply);
+            : answer(201, siteBody);
       },
     );
     expect(
@@ -305,13 +305,13 @@ void main() {
       ),
     );
     final out = await d.carryOutWebRequest(post(signIn: bot));
-    expect((out as NothingRan).why, 'some-bot: token: unreadable reply');
+    expect((out as NothingRan).why, 'some-bot: token: unreadable response');
   });
 
   test(
     'refuses a token lifetime that is not ahead, then fetches again',
     () async {
-      var replies = [
+      var tokenAnswers = [
         '{"access_token":"t","expires_in":-9000000000000}',
         '{"access_token":"t","expires_in":3600}',
       ];
@@ -319,14 +319,14 @@ void main() {
         {bot: app},
         now: () => clock,
         http: (_, url, _, _, _) async {
-          if (url.host != 'auth.example') return answer(201, reply);
-          final next = replies.first;
-          replies = replies.skip(1).toList();
+          if (url.host != 'auth.example') return answer(201, siteBody);
+          final next = tokenAnswers.first;
+          tokenAnswers = tokenAnswers.skip(1).toList();
           return answer(200, next);
         },
       );
       final first = await d.carryOutWebRequest(post(signIn: bot));
-      expect((first as NothingRan).why, 'some-bot: token: unreadable reply');
+      expect((first as NothingRan).why, 'some-bot: token: unreadable response');
       expect(
         await d.carryOutWebRequest(post(signIn: bot)),
         isA<Ran<WebResponse>>(),
@@ -356,7 +356,7 @@ void main() {
       http: (method, url, headers, _, _) async {
         if (url.host != 'auth.example') {
           calls.add((method: method, url: url, headers: headers));
-          return answer(201, reply);
+          return answer(201, siteBody);
         }
         if (fetches++ == 0) throw StateError('unforeseen');
         return answer(200, '{"access_token":"t","expires_in":3600}');
@@ -821,7 +821,7 @@ void main() {
         expect(r.redirects, [files]);
       });
 
-      // The sign-in names fields of its own API's replies, not the download
+      // The sign-in names fields of its own API's responses, not the download
       // host's, and that host's error can repeat the signed address.
       group('reads nothing of the download host\'s body', () {
         final describing = Credential.parse(
