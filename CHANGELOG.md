@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.2
+
+- On is_flight_director_entries ^0.3.0 and is_driver_unit_take_loop
+  ^0.9.0, which carry is_trajectory_os_user_vocabulary 0.4.0: a suit and
+  a suit's drivers are named with their agency. The web driver's own
+  name, `web-driver`, is unchanged.
+
 ## 0.19.1
 
 - On is_flight_director_entries ^0.2.0: reads its allows by the web

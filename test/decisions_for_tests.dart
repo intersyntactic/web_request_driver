@@ -12,12 +12,12 @@ import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, RuleName, TrajectoryId;
 import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
-    show Suit;
+    show Agency, FileDriverUser, NumberedSuit;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
-final _suit = Suit.parse('suit-1')!;
+final _suit = NumberedSuit.of(Agency.parse('tests')!, 1)!;
 
 final trajectoryForTests = TrajectoryId.parse('a1' * 32)!;
 
@@ -70,7 +70,7 @@ final postingAs = SignIn.parse('chat-for-tests')!;
     (ReadAction(:final path), null) => AllowedRead.of(
       path,
       by: null,
-      driver: FileDriver(_suit),
+      driver: FileDriver(FileDriverUser.of(_suit)),
       validUntil: validUntil,
       reliedOn: reliedOn,
     ),
