@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.19.0
+
+**Breaking:** takes its allows from the flight director, and moves to the
+newest version of every dependency for r4.
+
+- Reads `flight-director-decision-on-action` entries through
+  is_flight_director_entries' `FlightDirectorDecisionOnAction.readForDriver`,
+  in place of is_airlock_api, which it no longer depends on. Nothing reads
+  the airlock's kind any more.
+- A post (was a reply) is any grant to post as web requests: under a web
+  address, such as Teams', or with a pinned body, such as Slack's, which is
+  now taken. Each response is read by the reading rule the grant carries,
+  so the sign-in's `created` field no longer decides whether a post is
+  taken, and `signInsThatCanReply` and the startup line's `replying as:`
+  are gone. A post stops at the first message its rule doesn't read as
+  posted, and its outcome is the rule's reading.
+- `whatWouldFixIt` is carried through every outcome the driver rewraps.
+- Text from a site that JSON can't hold (a noncharacter, or a lone
+  surrogate written as a JSON escape) is kept with U+FFFD in its place, in
+  a text body, the fields kept from a JSON body, a created id and a
+  refusal's reason. Bytes are kept as they came. An outcome that still
+  can't be written is recorded, on the logbook and on the socket, as
+  stopped partway, saying so.
+- Its own names say post, not reply: `ReplyToTake` is `PostToTake`,
+  `Replied` is `Posted`, and `ReplyField`, a field in a response body, is
+  `ResponseField`. `WebRequestTakeEntries` takes no `replyingAs`.
+- A credential file and a response field are read through checked_json:
+  a body it refuses (a number from 2^53 up, a key twice) gives no created
+  id and no reason, and so does a body over 64 KiB, whose decode a site
+  could make slow (field names that share one hash).
+- A post stops at the first message whose id the grant can't take, and a
+  post stopped with no message known to have posted records `done` as
+  null. An outcome that can't be written as it was keeps a `NothingRan`
+  as one, its reason cleaned.
+- Reads its allows as the driver every suit shares, so none is skipped
+  for belonging to another wearing of a suit; one that came would be
+  logged and skipped.
+- A kept whole number from 2^53 up is recorded as not fitting at its
+  path (is_web_request_vocabulary 0.12.1), and a JSON body with an object
+  of more than 512 keys is refused before it is decoded.
+- Dependencies: checked_json ^0.7.6, is_conversation_vocabulary ^0.13.0,
+  is_driver_unit_take_loop ^0.8.0, is_driver_version_check ^0.10.0,
+  is_flight_director_entries ^0.1.0, is_logbook_client ^0.16.0,
+  is_logbook_vocabulary ^0.11.0 (for is_logbook_format), is_node_vocabulary
+  ^0.1.0 (for is_shapes), is_outcome_vocabulary ^0.5.0,
+  is_unix_socket_user_check ^0.5.0, is_web_address_vocabulary ^0.4.2 and
+  is_web_request_vocabulary ^0.12.1. `UserId` is exported from
+  is_logbook_vocabulary. is_teams_module is no longer a dev dependency.
+
 ## 0.18.2
 
 On exactly 0.18.1's versions.

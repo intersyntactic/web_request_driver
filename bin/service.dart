@@ -5,7 +5,7 @@
 /// `WebRequestDriver`):
 ///
 ///     WEB_REQUEST_DRIVER_SOCKET=/run/intersyntactic-web-driver/web-driver.sock \
-///       WEB_REQUEST_DRIVER_CALLER=airlock \
+///       WEB_REQUEST_DRIVER_CALLER=flight-director \
 ///       CREDENTIALS_DIRECTORY=... \
 ///       dart run is_web_request_driver:service
 ///
@@ -13,7 +13,7 @@
 /// carries out.
 ///
 /// From the cutover, as the one unit of the web driver, taking what the
-/// airlock allows it from the logbook, when `DRIVER_NAME` names the driver:
+/// flight director allows it from the logbook, when `DRIVER_NAME` names the driver:
 ///
 ///     DRIVER_NAME=web-driver \
 ///       LOGBOOK_READ_SOCKET=/run/intersyntactic-logbook-read/logbook.sock \
@@ -23,7 +23,7 @@
 ///
 /// Then it needs systemd's `INVOCATION_ID`, writes the driver's serving entry
 /// once its start checks pass, and carries out each fetch and each set of
-/// web requests the airlock allows the driver. The socket's variables must
+/// web requests the flight director allows the driver. The socket's variables must
 /// be unset: a unit names one way. Only an unset `DRIVER_NAME` serves the
 /// socket; set but empty or not the web driver's name, it exits.
 ///
@@ -37,11 +37,11 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:is_airlock_api/is_airlock_api.dart' show UnitRun, WebDriver;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show ServingRefused;
+    show ServingRefused, UnitRun, WebDriver;
 import 'package:is_logbook_client/is_logbook_client.dart';
-import 'package:is_logbook_format/is_logbook_format.dart' show DriverName;
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
+    show DriverName;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 
@@ -129,22 +129,15 @@ Future<void> _takeFromTheLogbook(
   final number = _ownUid();
   final user =
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
-  final replyingAs = signInsThatCanReply(signIns);
   final takeLoop = takeLoopOfAllowedWebActions(
-    entries: WebRequestTakeEntries(
-      run,
-      user,
-      stdout.writeln,
-      replyingAs: replyingAs,
-    ),
+    entries: WebRequestTakeEntries(run, user, stdout.writeln),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,
     web: WebRequestSender(signIns, log: stdout.writeln),
   );
   stdout.writeln(
     'taking web requests allowed to ${WebDriver.web.name} from the logbook '
-    'as uid $number, run ${run.id}, sign-ins: ${signIns.keys.join(' ')}, '
-    'replying as: ${replyingAs.isEmpty ? 'none' : replyingAs.join(' ')}',
+    'as uid $number, run ${run.id}, sign-ins: ${signIns.keys.join(' ')}',
   );
   // close() waits for the requests already going out and their outcomes,
   // so a stop mid-request records what was done rather than leaving the

@@ -40,7 +40,7 @@ Future<File> freshSocket() async {
   return File('${dir.path}/s');
 }
 
-/// The caller's side of the socket, as the airlock holds its own: one
+/// The caller's side of the socket, as the flight director holds its own: one
 /// request as JSON, then one answer line.
 final class CallerOverSocket implements CarriesOutWebRequests {
   CallerOverSocket(this.socket);
@@ -60,10 +60,7 @@ final class CallerOverSocket implements CarriesOutWebRequests {
       await s.close();
       final answer = await utf8.decoder.bind(s).join();
       if (answer.isEmpty) throw const NoAnswer('closed unanswered');
-      return Outcome.fromJson(
-        JsonValue.parse(jsonDecode(answer)),
-        (output) => decodeWebResponse(output.toJson()),
-      );
+      return Outcome.fromJson(JsonValue.decode(answer), decodeWebResponse);
     } on SocketException catch (e) {
       throw NoAnswer(e.message);
     }

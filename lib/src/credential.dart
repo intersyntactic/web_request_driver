@@ -1,6 +1,6 @@
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:checked_json/checked_json.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
@@ -32,26 +32,27 @@ sealed class Credential {
   bool reaches(Origin origin, WebPath path) =>
       pathPrefixes[origin]?.any((p) => p.covers(path)) ?? true;
 
-  /// Where a 2xx reply names what the destination made, such as `id`; null
+  /// Where a 2xx response names what the destination made, such as `id`; null
   /// when it makes nothing worth recording.
-  final ReplyField? created;
+  final ResponseField? created;
 
-  /// Where a non-2xx reply names why, in a word, such as `error.code`; null
+  /// Where a non-2xx response names why, in a word, such as `error.code`; null
   /// when it doesn't. The rest of the body goes only to the driver's log,
   /// since the logbook keeps what it is given for good.
-  final ReplyField? refusedBecause;
+  final ResponseField? refusedBecause;
 
   /// [raw], a sign-in's credential file, or a [FormatException] naming what
   /// is wrong with it but never its secret.
   static Credential parse(String raw) {
-    final Object? json;
+    final JsonObject json;
     try {
-      json = jsonDecode(raw);
+      json = JsonObject.decode(raw);
     } on FormatException {
-      throw const FormatException('credential is not JSON');
-    }
-    if (json is! Map<String, Object?>) {
-      throw const FormatException('credential is not a JSON object');
+      // Its message can quote the file, secret and all.
+      throw const FormatException(
+        'credential is not a JSON object checked_json reads (not JSON, not an '
+        'object, a key twice, a number from 2^53 up, or a noncharacter)',
+      );
     }
     final origins = switch (json['origins']) {
       final List<Object?> list when list.isNotEmpty => {
@@ -68,8 +69,8 @@ sealed class Credential {
       _ => throw const FormatException('credential names no origins'),
     };
     final pathPrefixes = _pathPrefixes(json['pathPrefixes'], origins);
-    final created = ReplyField._read(json, 'created');
-    final refusedBecause = ReplyField._read(json, 'refusedBecause');
+    final created = ResponseField._read(json, 'created');
+    final refusedBecause = ResponseField._read(json, 'refusedBecause');
     return switch (json) {
       {
         'kind': 'client-credentials',
@@ -135,9 +136,9 @@ sealed class Credential {
   static Map<Origin, Set<PathPrefix>> _pathPrefixes(
     Object? raw,
     Set<Origin> origins,
-  ) => switch (raw) {
-    null => const {},
-    final Map<String, Object?> bySite => {
+  ) => switch (JsonObject.parse(raw)) {
+    _ when raw == null => const {},
+    final bySite? => {
       for (final (site, value) in bySite.entries.map(
         (e) => (_pinnedSite(e.key, origins), e.value),
       ))
@@ -233,21 +234,21 @@ final class BearerToken extends Credential {
   String get authorization => 'Bearer $_token';
 }
 
-/// A text field in a JSON reply, by its path of keys: `id`, `error.code`
+/// A text field in a JSON response body, by its path of keys: `id`, `error.code`
 /// for `{"error": {"code": "…"}}`, or `messages.0.id`, where a number
 /// indexes a list.
-final class ReplyField {
-  ReplyField._(this._keys);
+final class ResponseField {
+  ResponseField._(this._keys);
 
   final List<String> _keys;
 
   /// [raw] as a path of keys separated by `.`, or null when a key is empty.
-  static ReplyField? parse(String raw) {
+  static ResponseField? parse(String raw) {
     final keys = raw.split('.');
-    return keys.any((k) => k.isEmpty) ? null : ReplyField._(keys);
+    return keys.any((k) => k.isEmpty) ? null : ResponseField._(keys);
   }
 
-  static ReplyField? _read(Map<String, Object?> json, String name) =>
+  static ResponseField? _read(Map<String, Object?> json, String name) =>
       switch (json[name]) {
         null => null,
         final String raw =>
@@ -255,40 +256,55 @@ final class ReplyField {
         _ => throw FormatException('$name is not a field path'),
       };
 
+  /// The most UTF-16 code units of a body [read] reads a field from: far
+  /// more than an id or a reason needs, and small enough that no body this
+  /// size can hold the driver up long.
+  static const longestBodyRead = 64 * 1024;
+
   /// The non-empty text, or whole number as its digits, at this path in
-  /// [body]; null when [body] is not JSON or has neither there.
+  /// [body]; null when [body] is longer than [longestBodyRead], is not JSON
+  /// checked_json reads, or has neither there. A lone surrogate or noncharacter in the text, written
+  /// plainly or as a `\u` escape, is U+FFFD, so what the site said can
+  /// always be recorded.
   String? read(String body) {
-    Object? at;
+    // A body chosen to slow decoding (names that share one hash) costs time
+    // with the square of its size, on the driver's one isolate.
+    if (body.length > longestBodyRead) return null;
+    JsonValue? at;
     try {
-      at = jsonDecode(body);
+      at = JsonValue.decodeReplacingNonInterchangeCharacters(body);
     } on FormatException {
       return null;
     }
     for (final key in _keys) {
       at = switch (at) {
-        final Map<String, Object?> object => object[key],
-        final List<Object?> list => switch (int.tryParse(key)) {
+        final JsonObject object => object.valueAtKeyFromData(key),
+        final JsonList list => switch (int.tryParse(key)) {
           final i? when i >= 0 && i < list.length => list[i],
           _ => null,
         },
-        _ => null,
+        JsonString() ||
+        JsonNumber() ||
+        JsonBoolean() ||
+        JsonNull() ||
+        null => null,
       };
     }
     return switch (at) {
-      final String text when text.isNotEmpty => text,
-      final int number => '$number',
-      _ => null,
+      final JsonString text when text.value.isNotEmpty => text.value,
+      final JsonNumber number => switch (wholeNumber(number.value)) {
+        final whole? => '$whole',
+        null => null,
+      },
+      JsonString() ||
+      JsonBoolean() ||
+      JsonNull() ||
+      JsonObject() ||
+      JsonList() ||
+      null => null,
     };
   }
 
   @override
   String toString() => _keys.join('.');
 }
-
-/// The sign-ins of [signIns] a reply under a web address may be sent as:
-/// each whose credential names [Credential.created], the field a 2xx reads
-/// its posted message's id from.
-Set<SignIn> signInsThatCanReply(Map<SignIn, Credential> signIns) => {
-  for (final MapEntry(key: signIn, value: credential) in signIns.entries)
-    if (credential.created != null) signIn,
-};

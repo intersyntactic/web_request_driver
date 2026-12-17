@@ -127,27 +127,5 @@ void main() {
       'on SIGTERM', () async {
     final first = await firstLineTaking({});
     expect(first, startsWith('taking web requests allowed to web-driver'));
-    expect(first, endsWith('replying as: none'));
-  });
-
-  test('as web-driver, it names the sign-ins it replies as: those whose '
-      'credential names created', () async {
-    final signIns = await Directory.systemTemp.createTemp('service-replying');
-    addTearDown(() => signIns.delete(recursive: true));
-    for (final (name, created) in [('replier', 'id'), ('reader', null)]) {
-      await File('${signIns.path}/$name').writeAsString(
-        jsonEncode({
-          'kind': 'bearer-token',
-          'token': 'secret',
-          'origins': ['https://chat.example'],
-          'created': ?created,
-        }),
-      );
-    }
-    final first = await firstLineTaking({
-      'CREDENTIALS_DIRECTORY': signIns.path,
-    });
-    expect(first, contains('reader'));
-    expect(first, endsWith('replying as: replier'));
   });
 }
