@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.1
+
+- On is_flight_director_entries ^0.2.0: reads its allows by the web
+  driver alone. A decision is for this driver or not; the logbook now
+  refuses a take of an allow to a suit's driver unless that suit is
+  assigned to the allow's trajectory, so no driver filters by assignment.
+
 ## 0.19.0
 
 **Breaking:** takes its allows from the flight director, and moves to the
@@ -34,9 +41,6 @@ newest version of every dependency for r4.
   post stopped with no message known to have posted records `done` as
   null. An outcome that can't be written as it was keeps a `NothingRan`
   as one, its reason cleaned.
-- Reads its allows as the driver every suit shares, so none is skipped
-  for belonging to another wearing of a suit; one that came would be
-  logged and skipped.
 - A kept whole number from 2^53 up is recorded as not fitting at its
   path (is_web_request_vocabulary 0.12.1), and a JSON body with an object
   of more than 512 keys is refused before it is decoded.
