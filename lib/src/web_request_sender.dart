@@ -5,7 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart'
-    show replaceNonInterchangeCharacters;
+    show JsonValue, replaceNonInterchangeCharacters;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
@@ -369,9 +369,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
     ),
     (BodyToKeep.text, final KeepsJsonFields rule, final kept?) => Ran(
       switch (rule.keepFrom(kept)) {
-        TextBody(:final text) => TextBody(
-          replaceNonInterchangeCharacters(text),
-        ),
+        TextBody(:final text) => TextBody(_interchangeJson(text)),
         final body &&
             (NoBody() ||
                 BytesBody() ||
@@ -388,6 +386,21 @@ final class WebRequestSender implements CarriesOutWebRequests {
     (BodyToKeep.text, KeepsWholeBody(), final kept?) => _utf8(kept),
     (BodyToKeep.bytes, KeepsWholeBody(), final kept?) => Ran(BytesBody(kept)),
   };
+
+  /// [json], fields kept from a body, with U+FFFD for each lone surrogate
+  /// and noncharacter, written plainly or as a `\u` escape, so whoever reads
+  /// it through checked_json can. Text that no longer reads as JSON once
+  /// replaced (two keys made the same) keeps its escapes, replaced only
+  /// where written plainly.
+  static String _interchangeJson(String json) {
+    try {
+      return jsonEncode(
+        JsonValue.decodeReplacingNonInterchangeCharacters(json).toJson(),
+      );
+    } on FormatException {
+      return replaceNonInterchangeCharacters(json);
+    }
+  }
 
   /// [bytes] as text; `utf8.decode` drops a leading byte order mark, so it
   /// is put back to keep the exact text.

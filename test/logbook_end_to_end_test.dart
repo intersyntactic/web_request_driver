@@ -240,6 +240,18 @@ void main() {
     expect(DriverProcessServing.fromEntryBody(serving.body).run, run);
   });
 
+  test('records the outcome of a response holding a noncharacter, with '
+      'U+FFFD in its place', () async {
+    await allowed(fetchOf(api, path: WebPath.parse('/me/drive')!, signIn: cam));
+    final taken = await takeOne(
+      (method, url, headers, body, maxBytes) =>
+          answering(200, 'a\u{FDD0}b', method, url, headers),
+    );
+    final out = fetchOf(api).outcomeFromJson(taken.result);
+    final response = (out as Ran<WebResponse>).output as SuccessfulResponse;
+    expect((response.body as TextBody).text, 'a\u{FFFD}b');
+  });
+
   test('records only the fields a fetch\'s grant keeps', () async {
     await allowed(
       fetchOf(api, path: WebPath.parse('/me/drive')!, signIn: cam),
