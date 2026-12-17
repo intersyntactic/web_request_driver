@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:test/test.dart';
@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 import 'start_driver.dart';
 
 final api = Origin.parse('https://api.example')!;
-final bot = SignIn.parse('some-bot')!;
+final bot = Account.parse('some-bot')!;
 final app = Credential.parse(
   jsonEncode({
     'kind': 'client-credentials',
@@ -88,7 +88,7 @@ void main() {
   );
 
   GrantedRequest post({
-    SignIn? signIn,
+    Account? account,
     String path = '/v3/things',
     BodyToKeep keep = BodyToKeep.none,
   }) => grantedWholeSite(
@@ -96,7 +96,7 @@ void main() {
       api,
       method: ChangingMethod.post,
       path: WebPath.parse(path)!,
-      signIn: signIn,
+      account: account,
       body: RequestBody('{}', ContentType.json),
       keep: keep,
     ),
@@ -109,7 +109,7 @@ void main() {
   });
 
   test('signs with a client-credentials token and reads created', () async {
-    final out = await (await driver()).carryOutWebRequest(post(signIn: bot));
+    final out = await (await driver()).carryOutWebRequest(post(account: bot));
     final sent = successful(out);
     expect(sent.status.code, 201);
     expect(sent.created, CreatedId.parse('1:abc'));
@@ -119,42 +119,42 @@ void main() {
 
   test('keeps a token until five minutes before it expires', () async {
     final d = await driver();
-    await d.carryOutWebRequest(post(signIn: bot));
+    await d.carryOutWebRequest(post(account: bot));
     clock = clock.add(const Duration(minutes: 54));
-    await d.carryOutWebRequest(post(signIn: bot));
+    await d.carryOutWebRequest(post(account: bot));
     expect(tokenCalls(), hasLength(1));
     clock = clock.add(const Duration(minutes: 2));
-    await d.carryOutWebRequest(post(signIn: bot));
+    await d.carryOutWebRequest(post(account: bot));
     expect(tokenCalls(), hasLength(2));
   });
 
   test('concurrent sends share one token fetch', () async {
     final d = await driver();
     await Future.wait([
-      for (var i = 0; i < 5; i++) d.carryOutWebRequest(post(signIn: bot)),
+      for (var i = 0; i < 5; i++) d.carryOutWebRequest(post(account: bot)),
     ]);
     expect(tokenCalls(), hasLength(1));
   });
 
-  test('never shows a sign-in to a site it is not for', () async {
+  test('never shows an account to a site it is not for', () async {
     final other = grantedWholeSite(
-      ProposedRequest.get(Origin.parse('https://example.com')!, signIn: bot),
+      ProposedRequest.get(Origin.parse('https://example.com')!, account: bot),
     );
     expect(await (await driver()).carryOutWebRequest(other), isA<NothingRan>());
     expect(calls, isEmpty);
   });
 
-  test('refuses a sign-in it does not hold', () async {
+  test('refuses an account it does not hold', () async {
     expect(
       await (await driver()).carryOutWebRequest(
-        post(signIn: SignIn.parse('nobody')!),
+        post(account: Account.parse('nobody')!),
       ),
       isA<NothingRan>(),
     );
     expect(calls, isEmpty);
   });
 
-  test('sends under no sign-in without a credential', () async {
+  test('sends under no account without a credential', () async {
     final out = await (await driver()).carryOutWebRequest(post());
     expect(successful(out).created, isNull);
     expect(calls.single.headers, isNot(contains('authorization')));
@@ -168,7 +168,7 @@ void main() {
           ? answer(200, '{"access_token":"t","expires_in":3600}')
           : answer(403, '{"id":"x"}'),
     );
-    final sent = unsuccessful(await d.carryOutWebRequest(post(signIn: bot)));
+    final sent = unsuccessful(await d.carryOutWebRequest(post(account: bot)));
     expect(sent.status.code, 403);
   });
 
@@ -188,8 +188,8 @@ void main() {
                 '"message":"Conversation 19:abc@thread not found"}}',
               ),
       );
-      final sent = unsuccessful(await d.carryOutWebRequest(post(signIn: bot)));
-      // The word the sign-in names, for the logbook; the rest only logged.
+      final sent = unsuccessful(await d.carryOutWebRequest(post(account: bot)));
+      // The word the account names, for the logbook; the rest only logged.
       expect(sent.refusedBecause, 'ConversationNotFound');
       expect(log.single, contains('19:abc@thread'));
       expect(log.single, contains('404'));
@@ -206,7 +206,7 @@ void main() {
       http: (_, _, _, _, _) async =>
           answer(401, '{"error":"invalid_client","error_codes":[7000215]}'),
     );
-    final out = await d.carryOutWebRequest(post(signIn: bot));
+    final out = await d.carryOutWebRequest(post(account: bot));
     // OAuth's own error code for the logbook; Microsoft's number only logged.
     expect((out as NothingRan).why, contains('invalid_client'));
     expect(out.why, isNot(contains('7000215')));
@@ -228,7 +228,7 @@ void main() {
             : answer(201, '{"id":"1","name":"private"}'),
       );
       await d.carryOutWebRequest(
-        post(signIn: bot, path: '/v3/conversations/19:abc/activities'),
+        post(account: bot, path: '/v3/conversations/19:abc/activities'),
       );
       expect(log.single, 'POST https://api.example as some-bot 201 created 1');
       expect(log.single, isNot(contains('19:abc')));
@@ -256,7 +256,7 @@ void main() {
             ),
     );
     final out = await d.carryOutWebRequest(
-      post(signIn: bot, keep: BodyToKeep.text),
+      post(account: bot, keep: BodyToKeep.text),
     );
     expect(out, isA<StoppedPartway<WebResponse>>());
     expect(log, [
@@ -279,15 +279,15 @@ void main() {
       },
     );
     expect(
-      await d.carryOutWebRequest(post(signIn: bot)),
+      await d.carryOutWebRequest(post(account: bot)),
       isA<Ran<WebResponse>>(),
     );
     clock = clock.add(const Duration(hours: 23));
-    await d.carryOutWebRequest(post(signIn: bot));
+    await d.carryOutWebRequest(post(account: bot));
     expect(tokenCalls(), hasLength(1));
     clock = clock.add(const Duration(hours: 1));
     expect(
-      await d.carryOutWebRequest(post(signIn: bot)),
+      await d.carryOutWebRequest(post(account: bot)),
       isA<Ran<WebResponse>>(),
     );
     expect(tokenCalls(), hasLength(2));
@@ -304,7 +304,7 @@ void main() {
         }),
       ),
     );
-    final out = await d.carryOutWebRequest(post(signIn: bot));
+    final out = await d.carryOutWebRequest(post(account: bot));
     expect((out as NothingRan).why, 'some-bot: token: unreadable response');
   });
 
@@ -325,10 +325,10 @@ void main() {
           return answer(200, next);
         },
       );
-      final first = await d.carryOutWebRequest(post(signIn: bot));
+      final first = await d.carryOutWebRequest(post(account: bot));
       expect((first as NothingRan).why, 'some-bot: token: unreadable response');
       expect(
-        await d.carryOutWebRequest(post(signIn: bot)),
+        await d.carryOutWebRequest(post(account: bot)),
         isA<Ran<WebResponse>>(),
       );
     },
@@ -336,8 +336,8 @@ void main() {
 
   // A request has no headers of its own, so nothing a caller writes can
   // name another backend behind a shared front end.
-  test('sends only the body, its content type and the sign-in', () async {
-    final out = await (await driver()).carryOutWebRequest(post(signIn: bot));
+  test('sends only the body, its content type and the account', () async {
+    final out = await (await driver()).carryOutWebRequest(post(account: bot));
     expect(out, isA<Ran<WebResponse>>());
     expect(calls.last.headers, {
       'authorization': 'Bearer tok1',
@@ -346,7 +346,7 @@ void main() {
   });
 
   // A failure must not stay where a later request finds it: once it did,
-  // the sign-in failed every request until the driver restarted.
+  // the account failed every request until the driver restarted.
   test('a token fetch that fails unforeseen is not kept', () async {
     var fetches = 0;
     final d = await startDriver(
@@ -363,20 +363,20 @@ void main() {
       },
     );
     // The request itself was never sent, so nothing ran.
-    final failed = await d.carryOutWebRequest(post(signIn: bot));
+    final failed = await d.carryOutWebRequest(post(account: bot));
     expect((failed as NothingRan).why, 'some-bot: token: failed (StateError)');
     expect(calls, isEmpty);
     expect(
-      await d.carryOutWebRequest(post(signIn: bot)),
+      await d.carryOutWebRequest(post(account: bot)),
       isA<Ran<WebResponse>>(),
     );
   });
 
-  test('a token the sign-in service refuses is a refusal', () async {
+  test('a token the account service refuses is a refusal', () async {
     final d = await startDriver({
       bot: app,
     }, http: (_, _, _, _, _) async => answer(401, '{}'));
-    final out = await d.carryOutWebRequest(post(signIn: bot));
+    final out = await d.carryOutWebRequest(post(account: bot));
     expect((out as NothingRan).why, isNot(contains('s3cret')));
   });
 
@@ -397,7 +397,7 @@ void main() {
       http: (_, url, _, _, _) async =>
           throw HttpException('Connection reset', uri: url),
     );
-    final out = await d.carryOutWebRequest(post(signIn: bot));
+    final out = await d.carryOutWebRequest(post(account: bot));
     // No token, so the request itself was never sent.
     final why = (out as NothingRan).why;
     expect(why, contains('Connection reset'));
@@ -477,20 +477,20 @@ void main() {
       },
     );
 
-    /// Follows hops anywhere on api.example, with the sign-in.
+    /// Follows hops anywhere on api.example, with the account.
     final staysOnApi = RedirectsStayUnder(AddressPrefix.of(api, wholeSite));
 
     GrantedRequest get(
       String path, {
       BodyToKeep keep = BodyToKeep.text,
       RedirectRule? redirects,
-      SignIn? signIn,
+      Account? account,
       ResponseBodyRule keeps = const KeepsWholeBody(),
     }) => granted(
       ProposedRequest.get(
         api,
         path: WebPath.parse(path)!,
-        signIn: signIn ?? bot,
+        account: account ?? bot,
         keep: keep,
       ),
       redirects ?? staysOnApi,
@@ -615,7 +615,7 @@ void main() {
               api,
               method: ChangingMethod.post,
               path: WebPath.parse('/a')!,
-              signIn: bot,
+              account: bot,
             ),
           ),
         ),
@@ -638,7 +638,7 @@ void main() {
       );
 
       // Shaped as a Microsoft Graph drive listing: the annotations carry
-      // pre-signed links that work without a sign-in.
+      // pre-signed links that work without an account.
       final listing = jsonEncode({
         '@odata.context': 'https://api.example/\$metadata#items',
         'value': [
@@ -784,9 +784,9 @@ void main() {
         expect(hop.headers, isEmpty);
       });
 
-      // The site gets no secret, so the sign-in need not list it: reader's
+      // The site gets no secret, so the account need not list it: reader's
       // origins don't include download.example.
-      test('needs no sign-in listing the site', () async {
+      test('needs no account listing the site', () async {
         site['GET https://api.example/a'] = redirect(
           'https://download.example/f',
         );
@@ -821,7 +821,7 @@ void main() {
         expect(r.redirects, [files]);
       });
 
-      // The sign-in names fields of its own API's responses, not the download
+      // The account names fields of its own API's responses, not the download
       // host's, and that host's error can repeat the signed address.
       group('reads nothing of the download host\'s body', () {
         final describing = Credential.parse(
@@ -886,7 +886,7 @@ void main() {
       });
     });
 
-    test('keeps the sign-in on a redirect within its own site', () async {
+    test('keeps the account on a redirect within its own site', () async {
       site['GET https://api.example/a'] = redirect('/b');
       site['GET https://api.example/b'] = answer(200, 'moved');
       final r = await ran((await reading()).carryOutWebRequest(get('/a')));
@@ -942,9 +942,9 @@ void main() {
       expect(notFollowed(out).redirects, hasLength(3));
     });
 
-    // A hop that carries the sign-in stays where the sign-in reaches, as
+    // A hop that carries the account stays where the account reaches, as
     // well as where the grant allows.
-    test('holds a signed hop to the sign-in\'s pins', () async {
+    test('holds a signed hop to the account\'s pins', () async {
       final pinned = Credential.parse(
         jsonEncode({
           'kind': 'client-credentials',
@@ -968,7 +968,7 @@ void main() {
         },
       );
       final out = await d.carryOutWebRequest(get('/in/a'));
-      expect(whyNot(out), WhyHopRefused.outsideSignInPins);
+      expect(whyNot(out), WhyHopRefused.outsideAccountPins);
       expect(calls.where((c) => c.url.path == '/out/x'), isEmpty);
     });
 
@@ -977,7 +977,7 @@ void main() {
       final router = Origin.parse('http://router.example')!;
       final cdn = Origin.parse('https://cdn.example')!;
 
-      // The rule refuses a request with a sign-in, so none here has one.
+      // The rule refuses a request with an account, so none here has one.
       GrantedRequest unsigned(String path) => granted(
         ProposedRequest.get(
           api,
@@ -1047,7 +1047,7 @@ void main() {
         );
       });
 
-      test('answers NothingRan, with no request sent, when the sign-in\'s '
+      test('answers NothingRan, with no request sent, when the account\'s '
           'token service resolves to no public address', () async {
         final out = await (await reading(notPublicHosts: {'auth.example'}))
             .carryOutWebRequest(get('/a'));
@@ -1136,7 +1136,7 @@ void main() {
         expect((r.body as TextBody).text, 'the file');
       });
 
-      // The hop carries the sign-in and is recorded, so a token in its query
+      // The hop carries the account and is recorded, so a token in its query
       // would be both shown to a site and written down.
       test('follows no hop with a query', () async {
         site['GET https://api.example$content'] = redirect(
@@ -1217,7 +1217,7 @@ void main() {
             api,
             method: ChangingMethod.post,
             path: WebPath.parse('/a')!,
-            signIn: bot,
+            account: bot,
           ),
         ),
       );
@@ -1311,7 +1311,7 @@ void main() {
       'refusedBecause': 'error.code',
     };
 
-    test('loads one file per sign-in', () async {
+    test('loads one file per account', () async {
       final dir = await Directory.systemTemp.createTemp('creds');
       addTearDown(() => dir.delete(recursive: true));
       await File('${dir.path}/some-bot').writeAsString(jsonEncode(file));
@@ -1517,7 +1517,7 @@ void main() {
   group('bearer token', () {
     final graph = Origin.parse('https://graph.facebook.com')!;
     final cdn = Origin.parse('https://cdn.example')!;
-    final claude = SignIn.parse('claude-whatsapp')!;
+    final claude = Account.parse('claude-whatsapp')!;
     final token = Credential.parse(
       jsonEncode({
         'kind': 'bearer-token',
@@ -1548,7 +1548,7 @@ void main() {
         graph,
         method: ChangingMethod.post,
         path: WebPath.parse(path)!,
-        signIn: claude,
+        account: claude,
         body: RequestBody('{}', ContentType.json),
       ),
     );
@@ -1589,7 +1589,7 @@ void main() {
     }
 
     GrantedRequest read(String path, RedirectRule redirects) => granted(
-      ProposedRequest.get(graph, path: WebPath.parse(path)!, signIn: claude),
+      ProposedRequest.get(graph, path: WebPath.parse(path)!, account: claude),
       redirects,
     );
 
@@ -1605,7 +1605,7 @@ void main() {
           RedirectsStayUnder(AddressPrefix.of(graph, wholeSite)),
         ),
       );
-      expect(whyNotFollowed(out), WhyHopRefused.outsideSignInPins);
+      expect(whyNotFollowed(out), WhyHopRefused.outsideAccountPins);
       expect(calls.where((c) => c.url.path == '/v27.0/999/x'), isEmpty);
     });
 

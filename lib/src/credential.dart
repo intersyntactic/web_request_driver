@@ -1,12 +1,12 @@
 import 'dart:io';
 
 import 'package:checked_json/checked_json.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
-/// A sign-in's secret, how it is shown, and where. Each kind is a way of
+/// An account's secret, how it is shown, and where. Each kind is a way of
 /// proving who you are, never a destination: what a destination is lives in
-/// the sign-in's file, not in this package.
+/// the account's file, not in this package.
 sealed class Credential {
   /// Only [parse] makes one, so every rule it checks holds for every
   /// credential. The sets are copied, so no caller's set can widen them.
@@ -21,14 +21,14 @@ sealed class Credential {
            key: Set<PathPrefix>.unmodifiable(value),
        });
 
-  /// The only sites this sign-in is ever shown to, each https.
+  /// The only sites this account is ever shown to, each https.
   final Set<Origin> origins;
 
-  /// For a site listed here, the only paths this sign-in reaches there; a
+  /// For a site listed here, the only paths this account reaches there; a
   /// site of [origins] not listed is not bounded by path.
   final Map<Origin, Set<PathPrefix>> pathPrefixes;
 
-  /// Whether this sign-in may reach [path] on [origin], one of [origins].
+  /// Whether this account may reach [path] on [origin], one of [origins].
   bool reaches(Origin origin, WebPath path) =>
       pathPrefixes[origin]?.any((p) => p.covers(path)) ?? true;
 
@@ -41,7 +41,7 @@ sealed class Credential {
   /// since the logbook keeps what it is given for good.
   final ResponseField? refusedBecause;
 
-  /// [raw], a sign-in's credential file, or a [FormatException] naming what
+  /// [raw], an account's credential file, or a [FormatException] naming what
   /// is wrong with it but never its secret.
   static Credential parse(String raw) {
     final JsonObject json;
@@ -112,20 +112,20 @@ sealed class Credential {
     };
   }
 
-  /// Every file in [directory], each a credential named for its sign-in:
+  /// Every file in [directory], each a credential named for its account:
   /// what systemd's LoadCredential leaves in `$CREDENTIALS_DIRECTORY`.
-  static Future<Map<SignIn, Credential>> load(Directory directory) async {
-    final loaded = <SignIn, Credential>{};
+  static Future<Map<Account, Credential>> load(Directory directory) async {
+    final loaded = <Account, Credential>{};
     await for (final file in directory.list()) {
       if (file is! File) continue;
       final name = file.uri.pathSegments.last;
-      final signIn =
-          SignIn.parse(name) ??
-          (throw FormatException('not a sign-in name', name));
+      final account =
+          Account.parse(name) ??
+          (throw FormatException('not an account name', name));
       try {
-        loaded[signIn] = parse(await file.readAsString());
+        loaded[account] = parse(await file.readAsString());
       } on FormatException catch (e) {
-        throw FormatException('$signIn: ${e.message}');
+        throw FormatException('$account: ${e.message}');
       }
     }
     return loaded;

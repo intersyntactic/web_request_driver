@@ -7,32 +7,32 @@ import 'dart:typed_data';
 import 'package:checked_json/checked_json.dart'
     show JsonValue, replaceNonInterchangeCharacters;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
 import 'credential.dart';
 import 'web_request_driver.dart';
 
-/// Carries out granted web requests under named sign-ins. It holds each
-/// sign-in's secret, so it runs only in the driver's own process; both the
+/// Carries out granted web requests under named accounts. It holds each
+/// account's secret, so it runs only in the driver's own process; both the
 /// socket ([WebRequestDriver]) and the logbook's take loop hand it what
 /// the flight director granted.
 final class WebRequestSender implements CarriesOutWebRequests {
-  /// Sends under [signIns]. [http], [now] and [log] are `dart:io`'s, the
+  /// Sends under [accounts]. [http], [now] and [log] are `dart:io`'s, the
   /// clock's and silence by default.
   WebRequestSender(
-    Map<SignIn, Credential> signIns, {
+    Map<Account, Credential> accounts, {
     HttpCall? http,
     DateTime Function()? now,
     void Function(String line)? log,
     this.maxBodyBytes = defaultMaxBodyBytes,
-  }) : _signIns = Map.unmodifiable(signIns),
+  }) : _accounts = Map.unmodifiable(accounts),
        _http = http ?? httpCall,
        _now = now ?? DateTime.now,
        _log = neverThrowing(log ?? _silent);
 
-  final Map<SignIn, Credential> _signIns;
+  final Map<Account, Credential> _accounts;
   final HttpCall _http;
   final DateTime Function() _now;
 
@@ -47,7 +47,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   /// For whoever runs the driver, not the logbook: one line per 2xx (site,
   /// status, created id), and a refusal's reason when only its body says
-  /// it, from a non-2xx response or a token the sign-in service would not issue.
+  /// it, from a non-2xx response or a token the account service would not issue.
   final void Function(String line) _log;
 
   static void _silent(String _) {}
@@ -56,13 +56,13 @@ final class WebRequestSender implements CarriesOutWebRequests {
   static String _clip(String body) =>
       body.length <= 2000 ? body : '${body.substring(0, 2000)}…';
 
-  /// Each sign-in's token, once issued. Only an issued token is kept, so a
+  /// Each account's token, once issued. Only an issued token is kept, so a
   /// fetch that failed is never what a later request finds.
-  final _tokens = <SignIn, _Token>{};
+  final _tokens = <Account, _Token>{};
 
   /// A token fetch under way, shared by concurrent web requests so a burst
   /// asks for one token, not many; gone once it completes, however it does.
-  final _fetching = <SignIn, Future<_Token>>{};
+  final _fetching = <Account, Future<_Token>>{};
 
   @override
   Future<Outcome<WebResponse>> carryOutWebRequest(GrantedRequest request) =>
@@ -70,7 +70,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   /// [_carryOut], or for an error it did not foresee, a stop whose effect
   /// is unknown. Only the error's type is logged: its message can hold a
-  /// header's value, the sign-in's among them.
+  /// header's value, the account's among them.
   Future<Outcome<WebResponse>> _carryOutAnswering(
     GrantedRequest granted,
   ) async {
@@ -89,20 +89,20 @@ final class WebRequestSender implements CarriesOutWebRequests {
     final request = granted.proposed;
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
-    final signIn = request.signIn;
-    final credential = signIn == null ? null : _signIns[signIn];
-    if (signIn != null && credential == null) {
-      return NothingRan('no sign-in $signIn');
+    final account = request.account;
+    final credential = account == null ? null : _accounts[account];
+    if (account != null && credential == null) {
+      return NothingRan('no account $account');
     }
     // The flight director decides who may go where by name alone; only here is it
     // known that a secret would ride along to a site that never issued it.
     if (credential != null && !credential.origins.contains(request.origin)) {
-      return NothingRan('$signIn is not for ${request.origin}');
+      return NothingRan('$account is not for ${request.origin}');
     }
     if (credential != null &&
         !credential.reaches(request.origin, request.path)) {
       return NothingRan(
-        '$signIn reaches only ${_pins(credential, request.origin)} '
+        '$account reaches only ${_pins(credential, request.origin)} '
         'on ${request.origin}',
       );
     }
@@ -110,14 +110,14 @@ final class WebRequestSender implements CarriesOutWebRequests {
     String? authorization;
     if (credential != null) {
       try {
-        authorization = await _authorization(signIn!, credential);
+        authorization = await _authorization(account!, credential);
       } on _TokenRefused catch (e) {
-        return NothingRan('$signIn: $e');
+        return NothingRan('$account: $e');
       } on Object catch (e, stack) {
         // Before the request itself, so nothing of it was sent. Only the
         // type is logged, as in _carryOutAnswering.
         _log('failed getting a token: ${e.runtimeType}\n$stack');
-        return NothingRan('$signIn: token: failed (${e.runtimeType})');
+        return NothingRan('$account: token: failed (${e.runtimeType})');
       }
     }
 
@@ -126,10 +126,10 @@ final class WebRequestSender implements CarriesOutWebRequests {
     // only, since a path can carry a token however it is encoded.
     final redirects = <Origin>[];
     var at = request.origin;
-    // A host fetched without the sign-in is not one the sign-in describes,
+    // A host fetched without the account is not one the account describes,
     // and its error can repeat the signed address it was sent, token and
     // all, so nothing of its body is read or logged.
-    var withoutSignIn = false;
+    var withoutAccount = false;
     final changing = method.changing;
     OutgoingRequest send = changing == null
         ? OutgoingGet(url, authorization: authorization)
@@ -191,7 +191,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
             status,
             r.body,
             redirects,
-            withoutSignIn: withoutSignIn,
+            withoutAccount: withoutAccount,
           );
         case UnsuccessfulStatus():
           return _unsuccessful(
@@ -199,7 +199,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
             status,
             r.body,
             redirects,
-            withoutSignIn: withoutSignIn,
+            withoutAccount: withoutAccount,
           );
         case RedirectStatus():
           final decision = switch (r.location) {
@@ -220,14 +220,14 @@ final class WebRequestSender implements CarriesOutWebRequests {
                   redirects: redirects,
                 ),
               );
-            case FollowRedirect(:final fetch, :final sendsSignIn):
+            case FollowRedirect(:final fetch, :final goesAsAccount):
               redirects.add(fetch.site);
               at = fetch.site;
               redirectedBy = status;
-              withoutSignIn = !sendsSignIn;
+              withoutAccount = !goesAsAccount;
               send = OutgoingGet(
                 fetch.uri,
-                authorization: sendsSignIn ? authorization : null,
+                authorization: goesAsAccount ? authorization : null,
               );
           }
       }
@@ -236,7 +236,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   /// Whether to follow [hop], the absolute address a 3xx named, after
   /// [followed] redirects: the grant's rule, and for a hop that carries the
-  /// sign-in, the sign-in's own sites and pins too, which only the driver
+  /// account, the account's own sites and pins too, which only the driver
   /// holds. A hop that doesn't carry it is bounded by the rule alone.
   static RedirectDecision _decide(
     GrantedRequest granted,
@@ -245,15 +245,15 @@ final class WebRequestSender implements CarriesOutWebRequests {
     int followed,
   ) {
     final decision = granted.decide(hop, alreadyFollowed: followed);
-    if (decision case FollowRedirect(sendsSignIn: true, :final fetch)
+    if (decision case FollowRedirect(goesAsAccount: true, :final fetch)
         when credential != null) {
       final site = fetch.site;
       if (!credential.origins.contains(site)) {
-        return HopRefused(WhyHopRefused.signInNotForOrigin, to: site);
+        return HopRefused(WhyHopRefused.accountNotForOrigin, to: site);
       }
       final path = WebPath.parse(fetch.uri.path);
       if (path == null || !credential.reaches(site, path)) {
-        return HopRefused(WhyHopRefused.outsideSignInPins, to: site);
+        return HopRefused(WhyHopRefused.outsideAccountPins, to: site);
       }
     }
     return decision;
@@ -262,7 +262,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
   /// A 2xx from [at]: its created id, and its body as [request] asked and
   /// [keeps] lets through. A body that can't be kept still leaves the
   /// status and created id, since those are what was done. A host fetched
-  /// [withoutSignIn] is not the one the sign-in's `created` field
+  /// [withoutAccount] is not the one the account's `created` field
   /// describes, so none is read from it. Under [KeepsJsonFields] the
   /// created id is read from the fields kept, so it is there only when the
   /// grant names its field.
@@ -273,11 +273,11 @@ final class WebRequestSender implements CarriesOutWebRequests {
     SuccessfulStatus status,
     Uint8List? bytes,
     List<Origin> redirects, {
-    required bool withoutSignIn,
+    required bool withoutAccount,
   }) {
-    final signIn = request.signIn;
+    final account = request.account;
     final kept = _keep(request.keep, keeps, bytes);
-    final text = withoutSignIn
+    final text = withoutAccount
         ? null
         : switch ((keeps, kept)) {
             (KeepsWholeBody(), _) when bytes != null => utf8.decode(
@@ -290,7 +290,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
           };
     final created = switch (text) {
       null => null,
-      final text => switch (_signIns[signIn]?.created?.read(text)) {
+      final text => switch (_accounts[account]?.created?.read(text)) {
         null => null,
         final raw => CreatedId.parse(raw),
       },
@@ -317,29 +317,29 @@ final class WebRequestSender implements CarriesOutWebRequests {
   }
 
   /// What every line about a response starts with: the method, the origin
-  /// first sent to, the sign-in and the origins it was redirected through.
+  /// first sent to, the account and the origins it was redirected through.
   static String _logStart(ProposedRequest request, List<Origin> redirects) =>
       '${request.method.http} ${request.origin} '
-      '${request.signIn == null ? '' : 'as ${request.signIn} '}'
+      '${request.account == null ? '' : 'as ${request.account} '}'
       '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}';
 
-  /// A 1xx, 4xx or 5xx, with the site's reason when the sign-in says where
+  /// A 1xx, 4xx or 5xx, with the site's reason when the account says where
   /// its response keeps one. The body is logged for whoever runs the driver,
-  /// by site alone. A host fetched [withoutSignIn] gives neither: its error
+  /// by site alone. A host fetched [withoutAccount] gives neither: its error
   /// can repeat the signed address it was sent, token and all.
   Outcome<WebResponse> _unsuccessful(
     ProposedRequest request,
     UnsuccessfulStatus status,
     Uint8List? bytes,
     List<Origin> redirects, {
-    required bool withoutSignIn,
+    required bool withoutAccount,
   }) {
-    final signIn = request.signIn;
-    final text = bytes == null || withoutSignIn
+    final account = request.account;
+    final text = bytes == null || withoutAccount
         ? null
         : utf8.decode(bytes, allowMalformed: true);
-    final body = switch ((withoutSignIn, text)) {
-      (true, _) => 'body not read from a host sent no sign-in',
+    final body = switch ((withoutAccount, text)) {
+      (true, _) => 'body not read from a host sent no account',
       (false, null) => 'body over $maxBodyBytes bytes',
       (false, final text?) => _clip(text),
     };
@@ -349,7 +349,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
         status,
         refusedBecause: text == null
             ? null
-            : _word(_signIns[signIn]?.refusedBecause?.read(text)),
+            : _word(_accounts[account]?.refusedBecause?.read(text)),
         redirects: redirects,
       ),
     );
@@ -432,27 +432,30 @@ final class WebRequestSender implements CarriesOutWebRequests {
       credential.pathPrefixes[origin]?.join(' ') ?? '/';
 
   /// The authorization header's value for [credential]; throws
-  /// [_TokenRefused] when the sign-in service will not issue a token.
-  Future<String> _authorization(SignIn signIn, Credential credential) async {
+  /// [_TokenRefused] when the account service will not issue a token.
+  Future<String> _authorization(Account account, Credential credential) async {
     switch (credential) {
       case BearerToken(:final authorization):
         return authorization;
       case ClientCredentials():
-        if (_tokens[signIn] case final token?
+        if (_tokens[account] case final token?
             when _now().isBefore(token.until)) {
           return 'Bearer ${token.value}';
         }
-        final token = await (_fetching[signIn] ??= _fetch(signIn, credential));
+        final token = await (_fetching[account] ??= _fetch(
+          account,
+          credential,
+        ));
         return 'Bearer ${token.value}';
     }
   }
 
-  /// [app]'s token, kept for [signIn] once issued.
-  Future<_Token> _fetch(SignIn signIn, ClientCredentials app) async {
+  /// [app]'s token, kept for [account] once issued.
+  Future<_Token> _fetch(Account account, ClientCredentials app) async {
     try {
-      return _tokens[signIn] = await _clientCredentialsToken(app);
+      return _tokens[account] = await _clientCredentialsToken(app);
     } finally {
-      _fetching.remove(signIn);
+      _fetching.remove(account);
     }
   }
 

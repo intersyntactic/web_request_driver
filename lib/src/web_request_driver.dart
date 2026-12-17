@@ -7,7 +7,7 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 import 'credential.dart';
@@ -91,7 +91,7 @@ final class NotConnected extends NothingSent {
 }
 
 /// The web request driver: a service on a Unix socket that only the
-/// flight director's user may call. It runs as its own user, so a sign-in's secret
+/// flight director's user may call. It runs as its own user, so an account's secret
 /// is readable by this process and no other: not the flight director, not another
 /// driver.
 ///
@@ -100,8 +100,8 @@ final class NotConnected extends NothingSent {
 /// `Outcome<WebResponse>` (`Outcome.toJson`), and closes. Who is calling is
 /// read from the socket as the kernel reports it, never from the request.
 ///
-/// Each request is signed with the secret of the sign-in it names, and sent
-/// only to the sites that sign-in is for.
+/// Each request is signed with the secret of the account it names, and sent
+/// only to the sites that account is for.
 final class WebRequestDriver {
   WebRequestDriver._(
     this._sender,
@@ -111,12 +111,12 @@ final class WebRequestDriver {
     this._server,
   );
 
-  /// Listens on [socket], carrying out requests under [signIns] for the
+  /// Listens on [socket], carrying out requests under [accounts] for the
   /// user [caller] alone. A socket file nothing listens on is replaced.
   /// [http], [now], [log] and [socketUserReader] are `dart:io`'s, the
   /// clock's, silence and the running kernel's by default.
   static Future<WebRequestDriver> start(
-    Map<SignIn, Credential> signIns, {
+    Map<Account, Credential> accounts, {
     required UserId caller,
     required File socket,
     HttpCall? http,
@@ -128,7 +128,7 @@ final class WebRequestDriver {
     final lines = neverThrowing(log ?? (_) {});
     final driver = WebRequestDriver._(
       WebRequestSender(
-        signIns,
+        accounts,
         http: http,
         now: now,
         log: lines,
