@@ -151,6 +151,30 @@ void main() {
     expect(jsonEncode(encodeWebResponse(out)), contains('9007199254740993'));
   });
 
+  test('a reason is read only from a body short enough to read '
+      'quickly', () async {
+    status = 400;
+    final padding = 'x' * ResponseField.longestBodyRead;
+    body = jsonEncode({
+      'error': {'code': 'tooLong'},
+      'padding': padding,
+    });
+    var out = await carriedOutThenStillUp(fetch());
+    expect(
+      ((out as Ran<WebResponse>).output as UnsuccessfulResponse).refusedBecause,
+      isNull,
+    );
+    status = 400;
+    body = jsonEncode({
+      'error': {'code': 'short'},
+    });
+    out = await driver.carryOutWebRequest(fetch());
+    expect(
+      ((out as Ran<WebResponse>).output as UnsuccessfulResponse).refusedBecause,
+      'short',
+    );
+  });
+
   test('bytes are kept exactly as they came', () async {
     body = 'a${nonCharacter}b';
     final out = successful(

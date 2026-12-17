@@ -253,12 +253,20 @@ final class ResponseField {
         _ => throw FormatException('$name is not a field path'),
       };
 
+  /// The most UTF-16 code units of a body [read] reads a field from: far
+  /// more than an id or a reason needs, and small enough that no body can
+  /// hold the driver up.
+  static const longestBodyRead = 64 * 1024;
+
   /// The non-empty text, or whole number as its digits, at this path in
-  /// [body]; null when [body] is not JSON checked_json reads or has
-  /// neither there. A lone surrogate or noncharacter in the text, written
+  /// [body]; null when [body] is longer than [longestBodyRead], is not JSON
+  /// checked_json reads, or has neither there. A lone surrogate or noncharacter in the text, written
   /// plainly or as a `\u` escape, is U+FFFD, so what the site said can
   /// always be recorded.
   String? read(String body) {
+    // A body chosen to slow decoding (names that share one hash) costs time
+    // with the square of its size, on the driver's one isolate.
+    if (body.length > longestBodyRead) return null;
     JsonValue? at;
     try {
       at = JsonValue.decodeReplacingNonInterchangeCharacters(body);
