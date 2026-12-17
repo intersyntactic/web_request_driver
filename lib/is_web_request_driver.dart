@@ -1,5 +1,5 @@
-/// Carries out web requests under its named sign-ins, each an
-/// identity of its own. Holds each sign-in's secret and applies it, so
+/// Carries out web requests under its named accounts, each an
+/// identity of its own. Holds each account's secret and applies it, so
 /// neither a tool nor the logbook ever sees one.
 library;
 

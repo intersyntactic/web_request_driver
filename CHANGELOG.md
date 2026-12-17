@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.20.0
+
+**Breaking:** on is_account_vocabulary ^0.2.0, which replaces
+is_sign_in_vocabulary: "sign-in" is gone, in the Dart API, on the wire and
+in what the driver writes.
+
+- `SignIn` is `Account` throughout: `Credential.load` gives a
+  `Map<Account, Credential>`, and `WebRequestSender` and the socket driver
+  take their accounts as one.
+- A request's JSON names its `account` (was `signIn`), and a redirect
+  refusal says `accountNotForOrigin` and `outsideAccountPins`, as
+  is_web_request_vocabulary 0.13.0 writes them; a post's grant names
+  `asAccount`, as is_conversation_vocabulary 0.14.0 writes it.
+- The start-up line lists `accounts:`, and a refusal says `no account …`.
+  The credential files and their names are unchanged: each in
+  `$CREDENTIALS_DIRECTORY`, named for its account.
+- On is_flight_director_entries ^0.4.0, and in development
+  is_action_vocabulary ^0.4.0, is_agent_loop_entries ^0.4.0 and
+  is_flight_rules ^0.32.0.
+
 ## 0.19.2
 
 - On is_flight_director_entries ^0.3.0 and is_driver_unit_take_loop

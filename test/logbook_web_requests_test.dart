@@ -135,7 +135,7 @@ void main() {
         ['one', 'two'],
       );
       expect(
-        {for (final r in action.granted.requests) r.proposed.signIn},
+        {for (final r in action.granted.requests) r.proposed.account},
         {postingAs},
       );
       expect(action.granted.readingRule.toJson(), chatReadingRule.toJson());

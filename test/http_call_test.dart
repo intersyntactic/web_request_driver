@@ -80,7 +80,7 @@ void main() {
     expect(utf8.decode(r.body!), 'answered');
   });
 
-  test('sends only the body, its content type and the sign-in', () async {
+  test('sends only the body, its content type and the account', () async {
     await callSite(
       OutgoingChange(
         ChangingMethod.post,

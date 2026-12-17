@@ -13,7 +13,7 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, RuleName, TrajectoryId;
 import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
     show Agency, FileDriverUser, NumberedSuit;
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
@@ -27,8 +27,8 @@ final byRow = AllowedByRow(
   rules: EntryId.parse('c1' * 32)!,
 );
 
-/// The sign-in these tests' posts are granted as.
-final postingAs = SignIn.parse('chat-for-tests')!;
+/// The account these tests' posts are granted as.
+final postingAs = Account.parse('chat-for-tests')!;
 
 /// The flight director's decision on a proposal of [action], built as it
 /// builds one: each allow through its case's `of`, then answering the
@@ -106,8 +106,8 @@ FetchAction fetchOf(
   Origin origin, {
   WebPath path = WebPath.root,
   BodyToKeep keep = BodyToKeep.text,
-  SignIn? signIn,
-}) => FetchAction(WebFetch(origin, path: path, keep: keep, signIn: signIn));
+  Account? account,
+}) => FetchAction(WebFetch(origin, path: path, keep: keep, account: account));
 
 /// [requests], none a GET, as one proposal.
 MakeWebRequestsAction webRequestsOf(List<ProposedRequest> requests) =>
@@ -158,7 +158,7 @@ PostGrantForTests get underWebAddressForTests => (content) {
   const writer = _PostsEachLine();
   return GrantToPostUnderWebAddress.of(
     to,
-    asSignIn: postingAs,
+    asAccount: postingAs,
     drawn: writer.draw(to, trajectoryForTests, content),
     readingRule: writer.readingRule,
   )!;
@@ -200,7 +200,7 @@ PostGrantForTests get pinnedPostForTests => (content) {
   const writer = _PinnedWholeText();
   return GrantToPostWithPinnedBody.of(
     to,
-    asSignIn: postingAs,
+    asAccount: postingAs,
     pieces: writer.draw(to, trajectoryForTests, content),
     readingRule: writer.readingRule,
   )!;

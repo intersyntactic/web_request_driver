@@ -42,7 +42,7 @@ import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show DriverName;
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 
 Future<void> main() async {
@@ -52,27 +52,27 @@ Future<void> main() async {
   final env = Platform.environment;
   final credentials =
       env['CREDENTIALS_DIRECTORY'] ?? _fail('CREDENTIALS_DIRECTORY is not set');
-  final Map<SignIn, Credential> signIns;
+  final Map<Account, Credential> accounts;
   try {
-    signIns = await Credential.load(Directory(credentials));
+    accounts = await Credential.load(Directory(credentials));
   } on Exception catch (e) {
     _fail('$e');
   }
   switch (env['DRIVER_NAME']) {
     case null:
-      await _serveTheSocket(env, signIns, stop);
+      await _serveTheSocket(env, accounts, stop);
     case final name:
       final driver = DriverName.parse(name);
       if (driver == null || WebDriver.named(driver) == null) {
         _fail('DRIVER_NAME "$name" is not ${WebDriver.web.name}');
       }
-      await _takeFromTheLogbook(env, signIns, stop);
+      await _takeFromTheLogbook(env, accounts, stop);
   }
 }
 
 Future<void> _serveTheSocket(
   Map<String, String> env,
-  Map<SignIn, Credential> signIns,
+  Map<Account, Credential> accounts,
   Future<void> stop,
 ) async {
   final [socket, caller] = [
@@ -89,7 +89,7 @@ Future<void> _serveTheSocket(
   final WebRequestDriver driver;
   try {
     driver = await WebRequestDriver.start(
-      signIns,
+      accounts,
       caller: uid,
       socket: File(socket),
       log: stdout.writeln,
@@ -99,7 +99,7 @@ Future<void> _serveTheSocket(
   }
   stdout.writeln(
     'listening on $socket for $caller, '
-    'sign-ins: ${signIns.keys.join(' ')}',
+    'accounts: ${accounts.keys.join(' ')}',
   );
   await stop;
   await driver.close();
@@ -108,7 +108,7 @@ Future<void> _serveTheSocket(
 
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
-  Map<SignIn, Credential> signIns,
+  Map<Account, Credential> accounts,
   Future<void> stop,
 ) async {
   for (final name in [
@@ -133,11 +133,11 @@ Future<void> _takeFromTheLogbook(
     entries: WebRequestTakeEntries(run, user, stdout.writeln),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,
-    web: WebRequestSender(signIns, log: stdout.writeln),
+    web: WebRequestSender(accounts, log: stdout.writeln),
   );
   stdout.writeln(
     'taking web requests allowed to ${WebDriver.web.name} from the logbook '
-    'as uid $number, run ${run.id}, sign-ins: ${signIns.keys.join(' ')}',
+    'as uid $number, run ${run.id}, accounts: ${accounts.keys.join(' ')}',
   );
   // close() waits for the requests already going out and their outcomes,
   // so a stop mid-request records what was done rather than leaving the

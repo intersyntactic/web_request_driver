@@ -5,7 +5,7 @@ import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show UnitRun;
 import 'package:is_node_vocabulary/is_node_vocabulary.dart' show EntryId;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -20,8 +20,8 @@ import 'start_driver.dart';
 /// in place of each, so the outcome is recorded and the driver stays up.
 void main() {
   final api = Origin.parse('https://api.example')!;
-  final bot = SignIn.parse('some-bot')!;
-  final signIns = {
+  final bot = Account.parse('some-bot')!;
+  final accounts = {
     bot: Credential.parse(
       jsonEncode({
         'kind': 'bearer-token',
@@ -45,7 +45,7 @@ void main() {
     status = 200;
     body = '';
     driver = await startDriver(
-      signIns,
+      accounts,
       http: (method, url, headers, sent, _) async =>
           (status: status, body: utf8.encode(body), location: null),
     );
@@ -55,7 +55,7 @@ void main() {
     BodyToKeep keep = BodyToKeep.text,
     ResponseBodyRule keeps = const KeepsWholeBody(),
   }) => granted(
-    ProposedRequest.get(api, signIn: bot, keep: keep),
+    ProposedRequest.get(api, account: bot, keep: keep),
     const FollowsNoRedirect(),
     keeps: keeps,
   );

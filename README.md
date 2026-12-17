@@ -3,14 +3,14 @@
 intersyntactic's web request driver: the service behind the flight director's
 `CarriesOutWebRequests` (from
 [is_web_request_vocabulary](https://pub.dev/packages/is_web_request_vocabulary)), making each
-`GrantedRequest` under one of its named sign-ins, each an identity of its own.
-A tool describes the request and names a sign-in, and the flight director decides on
+`GrantedRequest` under one of its named accounts, each an identity of its own.
+A tool describes the request and names an account, and the flight director decides on
 it. The web request driver holds the secret and is the only piece that ever
 sees it.
 
-It knows nothing about any destination. A sign-in's kind is a way of
+It knows nothing about any destination. An account's kind is a way of
 proving who you are, such as OAuth 2 client credentials. Everything a
-destination adds sits in that sign-in's file: where its token comes from,
+destination adds sits in that account's file: where its token comes from,
 which sites it's for, and which field of a response names what was made. So
 Teams, Slack or GitHub is a file, not a change to this package.
 
@@ -33,15 +33,15 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    driver refuses anything that would name another site. For example,
    `@evil.example` after `https://a.example` reads as a login to
    `evil.example`.
-2. **A sign-in goes only to its own sites.** The flight director decides by name
-   alone, so it can't know that a sign-in next to an origin outside its file
+2. **An account goes only to its own sites.** The flight director decides by name
+   alone, so it can't know that an account next to an origin outside its file
    would hand a token to a stranger. Only the driver can, and it refuses that
    web request.
 3. **Nothing reaches an address outside the public internet.** The
    flight director approves a name, not where it resolves, and a public name can
    resolve to a router's admin page, a tailnet host or a cloud's metadata
    address, or to a range no public site is reached at. So for every
-   connection (the request, a sign-in's token fetch, each redirect) the
+   connection (the request, an account's token fetch, each redirect) the
    driver resolves the name itself, connects only to an address for which
    `isNotPublicAddress` is false, and runs TLS against the name, not the
    address. When there is none, nothing is sent: the request answers
@@ -53,18 +53,18 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    sent either, so it answers `NothingRan`, which the flight director may try
    again. A redirect that can't connect stops partway instead, since the
    request before it was sent.
-4. **The driver signs the request.** It does this the way the sign-in's kind
+4. **The driver signs the request.** It does this the way the account's kind
    says, and keeps any token until five minutes before it expires. Concurrent
    web requests share a single fetch.
 5. **It reads what the destination made.** That becomes
-   `SuccessfulResponse.created`: the field the sign-in names, taken from a
+   `SuccessfulResponse.created`: the field the account names, taken from a
    2xx JSON response.
 
 6. **It says why a destination refused.** A failure moves a piece of
    information of its own: why. A `400`'s body names the problem, and a
    refused token's names the cause (`AADSTS7000215` is a wrong secret).
    The logbook keeps what it's given for good, so it gets **a word, not the
-   body**. `UnsuccessfulResponse.refusedBecause` is the one field the sign-in
+   body**. `UnsuccessfulResponse.refusedBecause` is the one field the account
    names as its reason, such as `error.code` → `ConversationNotFound`. A
    refused token's `NothingRan` reason carries OAuth's own `error` code, such
    as `invalid_client`. The whole body goes only to the driver's log, for
@@ -72,7 +72,7 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    box, and bodies are clipped to 2,000 characters. Every log line names a
    site, never a path or query: a path holds conversation ids, and either
    can carry a token however it is encoded. A successful response gets one
-   line: method, site, sign-in, status and created id. A token service's
+   line: method, site, account, status and created id. A token service's
    200 is never logged, since that body is the token.
 7. **It keeps a body only when asked.** `ProposedRequest.keep` says `none`, `text`
    or `bytes`, and only a 2xx body is kept. A body over `maxBodyBytes`
@@ -84,16 +84,16 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    `RedirectRule.decide` says to. Only a GET's redirect is ever followed,
    since a GET changes nothing.
    - `RedirectsStayUnder` follows up to three hops that stay under one
-     site's path prefix, each with no query, carrying the sign-in. Such a
-     hop must also stay where the sign-in reaches: one of its `origins`,
+     site's path prefix, each with no query, carrying the account. Such a
+     hop must also stay where the account reaches: one of its `origins`,
      and under its `pathPrefixes` there.
    - `RedirectsTo` follows exactly one hop, to one of a set of named
      https sites (such as a team site and a OneDrive), with
-     no sign-in. That is a signed download address, such as Microsoft
+     no account. That is a signed download address, such as Microsoft
      Graph's file content, whose query carries its own permission. The
-     sign-in need not list that site, since its secret never goes there.
+     account need not list that site, since its secret never goes there.
    - `RedirectsToAnyPublicSite` follows up to five hops to any http or
-     https site at a public address, never with a sign-in, for a
+     https site at a public address, never with an account, for a
      grant to any address. A remote site picks each hop, and like every
      connection (step 3) a hop never reaches an address that isn't public: it is
      answered `notPublicAddress` before any byte is sent.
@@ -102,7 +102,7 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    Every hop followed is in `WebResponse.redirects` as its site alone. A
    redirect it does not follow is the response: a
    `RedirectNotFollowedResponse` with the status and why (`otherOrigin`,
-   `outsidePrefix`, `outsideSignInPins`, `tooManyRedirects` and so on), and
+   `outsidePrefix`, `outsideAccountPins`, `tooManyRedirects` and so on), and
    nothing is sent to where it pointed.
 
 `Ran(WebResponse)` means the request left the home and got a response, whatever
@@ -110,8 +110,8 @@ its status: a `SuccessfulResponse` for a 2xx, an `UnsuccessfulResponse` for
 a 1xx, 4xx or 5xx, or a `RedirectNotFollowedResponse`. Anything else splits
 on whether the request was sent:
 
-- `NothingRan` means it never left the driver: an unknown sign-in, a
-  foreign origin or path, or a token the sign-in service wouldn't issue.
+- `NothingRan` means it never left the driver: an unknown account, a
+  foreign origin or path, or a token the account service wouldn't issue.
   It is safe to retry.
 - `StoppedPartway` means it was sent and stopped before a response could be
   kept: the connection dropped or timed out, or the body couldn't be kept
@@ -126,10 +126,10 @@ it names a site but never an address's query or anything the site sent: a
 network failure gives its site and what failed (`Connection closed before
 full header was received`), not the address it failed at.
 
-## Sign-ins
+## Accounts
 
 `Credential.load(directory)` reads every file in `directory`, one per
-sign-in, each named for its sign-in. That is the layout systemd's
+account, each named for its account. That is the layout systemd's
 `LoadCredential=` produces in `$CREDENTIALS_DIRECTORY`, where only the
 service's user can read the files. The program that runs the driver passes
 in that directory. This package never reads the environment.
@@ -139,7 +139,7 @@ in that directory. This package never reads the environment.
 | `client-credentials` | an OAuth 2 bearer token from `tokenUrl` (https only) | `tokenUrl`, `clientId`, `secret`, optional `scope` |
 | `bearer-token` | the bearer token it holds, issued ahead of time and never refreshed | `token` |
 
-Every kind also takes `origins`, the only sites the sign-in is ever shown
+Every kind also takes `origins`, the only sites the account is ever shown
 to, each https, since the secret travels there. A `Credential` comes only
 from its file, through `Credential.parse`, and its sites and pins can't
 be changed once read. The driver connects to every site directly, never
@@ -155,7 +155,7 @@ from 2^53 up anywhere in it, gives neither.
 
 A kind may also take `pathPrefixes`, an object from some of its `origins`
 to the path prefixes it reaches there. A request, and every redirect that
-carries the sign-in, to a site listed there must be under one of them; a
+carries the account, to a site listed there must be under one of them; a
 site not listed is bounded only by `origins`. A prefix ends in `/` and covers only longer paths. This
 bounds a broad token in the one place that holds it, whatever the request
 was granted.
@@ -218,7 +218,7 @@ with no `redirects` rule, or one whose rule doesn't cover it, is
 `nothingRan`:
 
 ```
-→ {"origin":"https://…","method":"post","path":"/…","signIn":"…","body":{"text":"…","contentType":"application/json"},"redirects":{"rule":"none"}}
+→ {"origin":"https://…","method":"post","path":"/…","account":"…","body":{"text":"…","contentType":"application/json"},"redirects":{"rule":"none"}}
 ← {"kind":"ran","output":{"outcome":"successful","status":201,"created":"…"}}
 ← {"kind":"ran","output":{"outcome":"redirectNotFollowed","status":302,"notFollowed":{"why":"otherOrigin","to":"https://…"}}}
 ← {"kind":"nothingRan","why":"…"}
@@ -227,7 +227,7 @@ with no `redirects` rule, or one whose rule doesn't cover it, is
 
 A request carries no headers of its own. It sends its body's
 `contentType` as `content-type`, `host` comes from the URL and
-`authorization` from the sign-in, so a request can't name the backend a
+`authorization` from the account, so a request can't name the backend a
 shared front end sends it to while it carries a bearer. A GET can't carry
 a body.
 
@@ -237,7 +237,7 @@ arriving as text before anything is made. `WebRequestDriver.start` is
 the service: it binds the socket and serves it until `close`. The flight director
 holds its own client of the socket, written over the same vocabularies,
 so it depends on nothing in this package. Each
-sign-in is its own file, so a sign-in that needs a wall of its own can run
+account is its own file, so an account that needs a wall of its own can run
 as a second instance of this service with only that file.
 
 ## Taking from the logbook
@@ -268,7 +268,7 @@ granted redirect rule, never the proposal's.
 
 A post to the trajectory's own conversation is taken the same way, under
 a web address such as Teams' or with a pinned body such as Slack's: each
-message the grant holds is posted in order as the sign-in it was granted
+message the grant holds is posted in order as the account it was granted
 as, and each response is read by the reading rule the grant carries, which
 the flight director recorded with it. The post stops at the first message
 that rule doesn't read as posted, and its outcome is the rule's reading:

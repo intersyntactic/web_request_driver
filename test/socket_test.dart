@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:test/test.dart';
@@ -11,7 +11,7 @@ import 'package:test/test.dart';
 import 'start_driver.dart';
 
 final api = Origin.parse('https://api.example')!;
-final bot = SignIn.parse('some-bot')!;
+final bot = Account.parse('some-bot')!;
 final token = Credential.parse(
   jsonEncode({
     'kind': 'bearer-token',
@@ -110,7 +110,7 @@ void main() {
           api,
           method: ChangingMethod.post,
           path: WebPath.parse('/v3/things')!,
-          signIn: bot,
+          account: bot,
           body: RequestBody('{"a":1}', ContentType.json),
         ),
       ),
@@ -130,7 +130,7 @@ void main() {
     await start();
     final out = await CallerOverSocket(socket).carryOutWebRequest(
       grantedWholeSite(
-        ProposedRequest.get(api, path: WebPath.parse('/refuse')!, signIn: bot),
+        ProposedRequest.get(api, path: WebPath.parse('/refuse')!, account: bot),
       ),
     );
     final answer = (out as Ran<WebResponse>).output as UnsuccessfulResponse;
@@ -199,12 +199,12 @@ void main() {
   });
 
   // The answer's reason is kept for good, and a sender could paste a token
-  // where a sign-in's name goes.
-  test('refuses a sign-in that does not parse, never repeating it', () async {
+  // where an account's name goes.
+  test('refuses an account that does not parse, never repeating it', () async {
     await start();
-    final answer = await raw(jsonEncode(wire({'signIn': 'Bearer stolen'})));
+    final answer = await raw(jsonEncode(wire({'account': 'Bearer stolen'})));
     expect(answer, startsWith(nothingRan));
-    expect(answer, contains('not a sign-in'));
+    expect(answer, contains('not an account'));
     expect(answer, isNot(contains('stolen')));
     expect(sent, isEmpty);
   });
@@ -236,7 +236,7 @@ void main() {
         ProposedRequest.get(
           api,
           path: WebPath.parse('/v3/things')!,
-          signIn: bot,
+          account: bot,
           keep: BodyToKeep.text,
         ),
         RedirectsStayUnder(AddressPrefix.of(api, wholeSite)),
@@ -292,7 +292,7 @@ void main() {
     await start();
     for (final path in ['@evil.example/x', '//evil.example/x', '/a/../b']) {
       final answer = await raw(
-        jsonEncode(wire({'path': path, 'signIn': 'some-bot'})),
+        jsonEncode(wire({'path': path, 'account': 'some-bot'})),
       );
       expect(answer, startsWith(nothingRan));
     }
@@ -308,7 +308,7 @@ void main() {
         jsonEncode(
           wire({
             'method': 'post',
-            'signIn': 'some-bot',
+            'account': 'some-bot',
             'body': {'text': '{}', 'contentType': type},
           }),
         ),
@@ -354,7 +354,7 @@ void main() {
     addTearDown(driver.close);
     final caller = CallerOverSocket(socket);
     final request = grantedWholeSite(
-      ProposedRequest.get(api, path: WebPath.parse('/x')!, signIn: bot),
+      ProposedRequest.get(api, path: WebPath.parse('/x')!, account: bot),
     );
     final failed = await caller.carryOutWebRequest(request);
     // It may have gone out before the error, so what it did is not known.
@@ -372,7 +372,7 @@ void main() {
     for (final path in ['/x', '/refuse']) {
       final out = await caller.carryOutWebRequest(
         grantedWholeSite(
-          ProposedRequest.get(api, path: WebPath.parse(path)!, signIn: bot),
+          ProposedRequest.get(api, path: WebPath.parse(path)!, account: bot),
         ),
       );
       expect(out, isA<Ran<WebResponse>>());

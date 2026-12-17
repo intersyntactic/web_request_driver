@@ -20,7 +20,7 @@ import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show Kind, SenderWritableKind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart' show EntryId;
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -43,7 +43,7 @@ final class _ThisProcess implements DriverProcess {
 /// The driver against a real logbook service: the loop's trajectory and
 /// proposal, the flight director's allow, then the driver's serving entry, take and
 /// outcome, each written and read over the sockets, the request sent to a
-/// fake site under a real sign-in.
+/// fake site under a real account.
 void main() {
   final user = Process.runSync('id', ['-un']).stdout.toString().trim();
   final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
@@ -53,9 +53,9 @@ void main() {
     'intersyntactic-web-driver.service',
   )!;
   final api = Origin.parse('https://api.example')!;
-  final cam = SignIn.parse('cam-graph')!;
-  final chat = SignIn.parse('chat-for-tests')!;
-  final signIns = {
+  final cam = Account.parse('cam-graph')!;
+  final chat = Account.parse('chat-for-tests')!;
+  final accounts = {
     cam: Credential.parse(
       jsonEncode({
         'kind': 'bearer-token',
@@ -169,7 +169,7 @@ void main() {
       entries: WebRequestTakeEntries(run, me, logged.add),
       subscribe: reader.subscribe,
       write: writer.write,
-      web: WebRequestSender(signIns, http: callingFake(site)),
+      web: WebRequestSender(accounts, http: callingFake(site)),
       onProblem: (p) => fail('$p'),
     );
     final running = takeLoop.run();
@@ -200,7 +200,7 @@ void main() {
   test('takes an allowed fetch, sends it signed, and records the response '
       'after its take', () async {
     final proposal = await allowed(
-      fetchOf(api, path: WebPath.parse('/me/drive')!, signIn: cam),
+      fetchOf(api, path: WebPath.parse('/me/drive')!, account: cam),
     );
     final taken = await takeOne(
       (method, url, headers, body, maxBytes) =>
@@ -242,7 +242,9 @@ void main() {
 
   test('records the outcome of a response holding a noncharacter, with '
       'U+FFFD in its place', () async {
-    await allowed(fetchOf(api, path: WebPath.parse('/me/drive')!, signIn: cam));
+    await allowed(
+      fetchOf(api, path: WebPath.parse('/me/drive')!, account: cam),
+    );
     final taken = await takeOne(
       (method, url, headers, body, maxBytes) =>
           answering(200, 'a\u{FDD0}b', method, url, headers),
@@ -254,7 +256,7 @@ void main() {
 
   test('records only the fields a fetch\'s grant keeps', () async {
     await allowed(
-      fetchOf(api, path: WebPath.parse('/me/drive')!, signIn: cam),
+      fetchOf(api, path: WebPath.parse('/me/drive')!, account: cam),
       keeps: KeepsJsonFields(
         JsonFieldsToKeep.of({JsonFieldName.parse('id')!: const KeptScalar()})!,
       ),
@@ -281,7 +283,7 @@ void main() {
       api,
       method: ChangingMethod.post,
       path: WebPath.parse(path)!,
-      signIn: cam,
+      account: cam,
       body: RequestBody('{}', ContentType.json),
     );
     final requests = webRequestsOf([
@@ -307,7 +309,7 @@ void main() {
     );
   });
 
-  test('takes an allowed post, posts each message as its sign-in, and '
+  test('takes an allowed post, posts each message as its account, and '
       'records what each posted', () async {
     final post = postOf('first\nsecond');
     final proposal = await allowed(post);
