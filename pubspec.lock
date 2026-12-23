@@ -245,10 +245,10 @@ packages:
     dependency: "direct dev"
     description:
       name: is_flight_rules
-      sha256: ecdb3eb46d1bb639f5fe9d6a2d51792e80e0012eae593bff84b7dcc0cd5c02bf
+      sha256: d9619d4d94aae4bb26e4dbf1c91b3384927fed8dca84b1d1cab4e760a3eee958
       url: "https://pub.dev"
     source: hosted
-    version: "0.32.0"
+    version: "0.32.1"
   is_logbook:
     dependency: "direct dev"
     description:
