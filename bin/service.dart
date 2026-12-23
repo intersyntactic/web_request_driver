@@ -28,6 +28,10 @@
 /// socket; set but empty or not the web driver's name, it exits.
 ///
 /// Either way, systemd sets `CREDENTIALS_DIRECTORY` from `LoadCredential=`.
+/// `DOCX_READER_SOCKET`, when set, is the docx reader's socket, an absolute
+/// path in a folder only root can write: a grant to read a Word document's
+/// text is carried out through it, and refused before anything is sent
+/// when it is unset.
 ///
 /// Exits 78 when it cannot start as configured, or when the logbook refuses
 /// its serving entry or its subscription, which a restart would not change.
@@ -58,21 +62,38 @@ Future<void> main() async {
   } on Exception catch (e) {
     _fail('$e');
   }
+  final readWordText = _docxReader(env);
   switch (env['DRIVER_NAME']) {
     case null:
-      await _serveTheSocket(env, accounts, stop);
+      await _serveTheSocket(env, accounts, readWordText, stop);
     case final name:
       final driver = DriverName.parse(name);
       if (driver == null || WebDriver.named(driver) == null) {
         _fail('DRIVER_NAME "$name" is not ${WebDriver.web.name}');
       }
-      await _takeFromTheLogbook(env, accounts, stop);
+      await _takeFromTheLogbook(env, accounts, readWordText, stop);
   }
+}
+
+/// The docx reader's client when `DOCX_READER_SOCKET` names its socket.
+/// The reader it speaks to is is_docx_module's release, so a version that
+/// doesn't parse stops the start here rather than every read later.
+ReadsWordDocumentText? _docxReader(Map<String, String> env) {
+  final socket = env['DOCX_READER_SOCKET'];
+  if (socket == null) return null;
+  if (!socket.startsWith('/')) {
+    _fail('DOCX_READER_SOCKET "$socket" is not an absolute path');
+  }
+  if (WebRequestSender.readerVersion == null) {
+    _fail("the linked is_docx_module's version is not a DocxModuleVersion");
+  }
+  return DocxReaderOverSocket(File(socket)).read;
 }
 
 Future<void> _serveTheSocket(
   Map<String, String> env,
   Map<Account, Credential> accounts,
+  ReadsWordDocumentText? readWordText,
   Future<void> stop,
 ) async {
   final [socket, caller] = [
@@ -93,6 +114,7 @@ Future<void> _serveTheSocket(
       caller: uid,
       socket: File(socket),
       log: stdout.writeln,
+      readWordText: readWordText,
     );
   } on Object catch (e) {
     _fail('$e');
@@ -109,6 +131,7 @@ Future<void> _serveTheSocket(
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
   Map<Account, Credential> accounts,
+  ReadsWordDocumentText? readWordText,
   Future<void> stop,
 ) async {
   for (final name in [
@@ -133,7 +156,11 @@ Future<void> _takeFromTheLogbook(
     entries: WebRequestTakeEntries(run, user, stdout.writeln),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,
-    web: WebRequestSender(accounts, log: stdout.writeln),
+    web: WebRequestSender(
+      accounts,
+      log: stdout.writeln,
+      readWordText: readWordText,
+    ),
   );
   stdout.writeln(
     'taking web requests allowed to ${WebDriver.web.name} from the logbook '

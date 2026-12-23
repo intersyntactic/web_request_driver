@@ -145,6 +145,7 @@ Future<CarriesOutWebRequests> startDriver(
   void Function(Uri url)? refused,
   DateTime Function()? now,
   void Function(String line)? log,
+  ReadsWordDocumentText? readWordText,
   int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
 }) async {
   if (http == null &&
@@ -166,6 +167,7 @@ Future<CarriesOutWebRequests> startDriver(
           ),
     now: now,
     log: log,
+    readWordText: readWordText,
     maxBodyBytes: maxBodyBytes,
   );
   addTearDown(driver.close);

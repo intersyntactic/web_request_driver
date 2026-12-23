@@ -6,6 +6,9 @@ import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart'
     show JsonValue, replaceNonInterchangeCharacters;
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:is_docx_module/is_docx_module.dart'
+    show DocxReadRequest, docxWriterVersion, maxWindowChars;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
@@ -13,6 +16,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
 import 'credential.dart';
 import 'web_request_driver.dart';
+import 'word_document_reader.dart';
 
 /// Carries out granted web requests under named accounts. It holds each
 /// account's secret, so it runs only in the driver's own process; both the
@@ -20,12 +24,15 @@ import 'web_request_driver.dart';
 /// the flight director granted.
 final class WebRequestSender implements CarriesOutWebRequests {
   /// Sends under [accounts]. [http], [now] and [log] are `dart:io`'s, the
-  /// clock's and silence by default.
+  /// clock's and silence by default. [_readWordText] reads a Word document's
+  /// text, through the docx reader; with none, a grant to read one is
+  /// refused before anything is sent.
   WebRequestSender(
     Map<Account, Credential> accounts, {
     HttpCall? http,
     DateTime Function()? now,
     void Function(String line)? log,
+    this._readWordText,
     this.maxBodyBytes = defaultMaxBodyBytes,
   }) : _accounts = Map.unmodifiable(accounts),
        _http = http ?? httpCall,
@@ -35,6 +42,13 @@ final class WebRequestSender implements CarriesOutWebRequests {
   final Map<Account, Credential> _accounts;
   final HttpCall _http;
   final DateTime Function() _now;
+  final ReadsWordDocumentText? _readWordText;
+
+  /// The docx reader this driver speaks to: the one released with the
+  /// is_docx_module it links, which its unit runs. Null only for a module
+  /// whose version string doesn't parse, which the service refuses to start
+  /// with; a grant then names a reader this driver doesn't have.
+  static final readerVersion = DocxModuleVersion.parse(docxWriterVersion);
 
   /// The largest body read from a site. A body kept for the logbook that is
   /// larger is [StoppedPartway].
@@ -87,6 +101,25 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   Future<Outcome<WebResponse>> _carryOut(GrantedRequest granted) async {
     final request = granted.proposed;
+    if (granted.savesToFile != null) {
+      return const NothingRan('this driver saves no files');
+    }
+    final reading = granted.readsWordText;
+    final window = request.readAs;
+    if (reading != null) {
+      if (_readWordText == null) {
+        return const NothingRan('this driver has no docx reader');
+      }
+      if (reading.readerVersion != readerVersion) {
+        return NothingRan(
+          'docx reader ${reading.readerVersion} granted; '
+          'this driver reads with $readerVersion',
+        );
+      }
+      if (window == null) {
+        return const NothingRan('a grant to read Word text with no window');
+      }
+    }
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
     final account = request.account;
@@ -182,6 +215,15 @@ final class WebRequestSender implements CarriesOutWebRequests {
           return StoppedPartway(
             why: '$at answered ${r.status}, not an HTTP status',
             done: null,
+          );
+        case SuccessfulStatus() when window != null && reading != null:
+          return _cutFromWordDocument(
+            request,
+            window,
+            at,
+            status,
+            r.body,
+            redirects,
           );
         case SuccessfulStatus():
           return _successful(
@@ -313,6 +355,65 @@ final class WebRequestSender implements CarriesOutWebRequests {
       case NothingRan(:final why) || StoppedPartway(:final why):
         _log('${_logStart(request, redirects)}$status: body not kept: $why');
         return StoppedPartway(why: '$at: $why', done: response(const NoBody()));
+    }
+  }
+
+  /// A 2xx from [at] under a grant to read Word text: [window] of the
+  /// document's text, read by the docx reader from [bytes], in place of
+  /// any body. The bytes are never kept; their sha256 is. A window the
+  /// reader didn't give, for whatever reason, stops partway, since the
+  /// fetch itself was done.
+  Future<Outcome<WebResponse>> _cutFromWordDocument(
+    ProposedRequest request,
+    WordTextWindow window,
+    Origin at,
+    SuccessfulStatus status,
+    Uint8List? bytes,
+    List<Origin> redirects,
+  ) async {
+    Outcome<WebResponse> notRead(String why) {
+      _log('${_logStart(request, redirects)}$status: no Word text: $why');
+      return StoppedPartway(
+        why: '$at: $why',
+        done: SuccessfulResponse(status, redirects: redirects),
+      );
+    }
+
+    if (bytes == null) return notRead('body over $maxBodyBytes bytes');
+    // The reader cuts at most maxWindowChars; fewer than asked is a window
+    // the grant allows, as a window ending at a line break is.
+    final asked = DocxReadRequest.of(
+      length: bytes.length,
+      offset: window.offset,
+      maxChars: min(window.maxChars, maxWindowChars),
+    );
+    if (asked == null) return notRead('an empty body is no Word document');
+    final sha256 = Sha256.parse(crypto.sha256.convert(bytes).toString())!;
+    switch (await _readWordText!(asked, bytes)) {
+      case WordTextNotRead(:final why):
+        return notRead(why);
+      case WordTextWindowRead(window: final read):
+        final cut = WordTextCut.of(sha256: sha256, totalChars: read.total);
+        if (cut == null) {
+          return notRead('the reader answered a negative length');
+        }
+        final changed = window.cutFrom != null && window.cutFrom != sha256;
+        _log(
+          '${_logStart(request, redirects)}$status '
+          '${changed ? 'a changed' : 'read a'} Word document, '
+          '${changed ? 'no text' : 'characters ${read.start} to ${read.end}'} '
+          'of ${read.total}',
+        );
+        return Ran(
+          SuccessfulResponse.cutFromWordDocument(
+            status,
+            cut,
+            text: changed
+                ? null
+                : TextBody(replaceNonInterchangeCharacters(read.text)),
+            redirects: redirects,
+          ),
+        );
     }
   }
 

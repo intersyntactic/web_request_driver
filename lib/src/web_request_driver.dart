@@ -14,6 +14,7 @@ import 'credential.dart';
 import 'logbook_web_requests.dart' show recordable;
 import 'socket_over_raw_socket.dart';
 import 'web_request_sender.dart';
+import 'word_document_reader.dart';
 
 /// One HTTP response: its [status], its [body] or null when the body ran
 /// past the call's limit, and the address a redirect names in [location].
@@ -114,7 +115,8 @@ final class WebRequestDriver {
   /// Listens on [socket], carrying out requests under [accounts] for the
   /// user [caller] alone. A socket file nothing listens on is replaced.
   /// [http], [now], [log] and [socketUserReader] are `dart:io`'s, the
-  /// clock's, silence and the running kernel's by default.
+  /// clock's, silence and the running kernel's by default; [readWordText]
+  /// is as [WebRequestSender] takes it.
   static Future<WebRequestDriver> start(
     Map<Account, Credential> accounts, {
     required UserId caller,
@@ -123,6 +125,7 @@ final class WebRequestDriver {
     DateTime Function()? now,
     void Function(String line)? log,
     SocketUserReader? socketUserReader,
+    ReadsWordDocumentText? readWordText,
     int maxBodyBytes = defaultMaxBodyBytes,
   }) async {
     final lines = neverThrowing(log ?? (_) {});
@@ -132,6 +135,7 @@ final class WebRequestDriver {
         http: http,
         now: now,
         log: lines,
+        readWordText: readWordText,
         maxBodyBytes: maxBodyBytes,
       ),
       lines,

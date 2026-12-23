@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.0
+
+- Reads a Word document's text: a grant to read one
+  (is_web_request_vocabulary ^0.13.1's `readingWordText`) hands the
+  fetched bytes to the docx reader over `DOCX_READER_SOCKET` and keeps the
+  window it cuts, the bytes' sha256 and the document's length, never the
+  bytes. `DocxReaderOverSocket` is the reader's client;
+  `WebRequestSender` and `WebRequestDriver.start` take it as
+  `readWordText`.
+- Refuses, before anything is sent, a grant to save a file, and a grant
+  to read Word text with no reader or naming a reader other than its own.
+- On is_docx_module ^0.3.0, crypto ^3.0.8, is_web_request_vocabulary
+  ^0.13.1 and is_web_address_vocabulary ^0.4.4.
+
 ## 0.20.0
 
 **Breaking:** on is_account_vocabulary ^0.2.0, which replaces

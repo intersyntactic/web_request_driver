@@ -126,6 +126,42 @@ it names a site but never an address's query or anything the site sent: a
 network failure gives its site and what failed (`Connection closed before
 full header was received`), not the address it failed at.
 
+## Reading a Word document's text
+
+A grant to read a Word document's text (`GrantedRequest.readingWordText`)
+fetches the document like any GET, then hands its bytes to the docx
+reader and keeps only the window of text the reader cuts:
+`SuccessfulResponse.cutFromWordDocument`, with the bytes' sha256 and the
+document's length in characters. The bytes are never kept or logged.
+
+The reader is is_docx_module's program, run by systemd once per
+connection as its own user, with no network and no secrets: a stranger's
+zip is never parsed in the process that holds the accounts. Its answer is
+untrusted: capped at six bytes a character asked for, timed (15 s in
+all), decoded as strict UTF-8 and checked against the request
+(`DocxWindowAnswer.answers`). A refusal, a failure or no reader at all is
+`StoppedPartway`, the fetch done and its body not kept.
+
+Before a byte is sent the driver checks who listens. systemd listens for
+the reader, so the kernel names root, never the reader's user; what proves
+the listener is root's is the socket's folder, which only its owner may
+write. So the folder must be writable by its owner alone, and the
+listener must be root.
+
+- The service reads the reader's socket from `DOCX_READER_SOCKET`, an
+  absolute path. Unset, a grant to read is refused before anything is
+  sent.
+- The grant names the reader's version; the driver reads only with its
+  own, the version of the is_docx_module it links, and refuses any
+  other before anything is sent.
+- A window that asks for more than the reader cuts at once
+  (`maxWindowChars`) is cut to that; a shorter window is one the grant
+  allows.
+- A window whose `cutFrom` names a different sha256 than the document's
+  keeps no text: the new sha256 says the document changed.
+- A grant to save a body to a file (`GrantedRequest.savingToFile`) is
+  refused before anything is sent: this driver saves no files.
+
 ## Accounts
 
 `Credential.load(directory)` reads every file in `directory`, one per
