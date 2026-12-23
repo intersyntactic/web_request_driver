@@ -7,34 +7,27 @@ import 'package:checked_json/checked_json.dart' show JsonObject;
 import 'package:is_docx_module/is_docx_module.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show ProgramRelease;
 
-/// What asking the docx reader for a window of a Word document's text came
-/// to.
-sealed class WordTextRead {
-  const WordTextRead();
-}
+import 'body_programs.dart';
 
-/// A window that answers the request it was read for
-/// ([DocxWindowAnswer.answers]).
-final class WordTextWindowRead extends WordTextRead {
-  const WordTextWindowRead(this.window);
+/// The release of is_docx_module this driver links, as a grant names a
+/// program of it. Null only for a version string that doesn't parse,
+/// which the service refuses to start with.
+ProgramRelease? docxRelease(String program) =>
+    ProgramRelease.parse(name: program, version: docxModuleVersion);
 
-  final DocxWindowAnswer window;
-}
-
-/// No window, and [why]. [why] never holds text from the document or from
-/// the reader: only a refusal's closed reason or what the driver saw.
-final class WordTextNotRead extends WordTextRead {
-  const WordTextNotRead(this.why);
-
-  final String why;
-}
-
-/// Reads a window of [document]'s text as [request] asks.
-typedef ReadsWordDocumentText = Future<WordTextRead> Function(
-  DocxReadRequest request,
-  Uint8List document,
-);
+/// is_docx_module's builder of a `.docx` from Markdown, as this driver runs
+/// it: in this process, since what it is given is text a flight rule
+/// allowed, not a stranger's zip.
+BodyBuild buildDocx(String markdown) =>
+    switch (buildDocxFromMarkdown(markdown)) {
+      DocxBuilt(:final bytes) => BodyBuilt(bytes),
+      DocxBuildRefused(:final reason, :final line) => BodyNotBuilt(
+        'refused: ${reason.name}${line == 0 ? '' : ' at line $line'}',
+      ),
+    };
 
 /// The uid that owns [folder] itself, not what it links to; null when it
 /// can't be read.
@@ -113,20 +106,35 @@ final class DocxReaderOverSocket {
   /// written as a six-byte `\u` escape, and a line's worth of fields.
   static int answerCap(DocxReadRequest request) => request.maxChars * 6 + 1024;
 
-  /// A window of [document]'s text as [request] asks, or why there is
-  /// none.
-  Future<WordTextRead> read(DocxReadRequest request, Uint8List document) async {
+  /// A window of [body]'s text, up to [maxChars] characters from [offset],
+  /// or why there is none. The reader cuts at most [maxWindowChars] at
+  /// once, so a wider window asks for that many: fewer than asked is a
+  /// window the grant allows, as a window ending at a line break is.
+  Future<TextRead> read(
+    Uint8List body, {
+    required int offset,
+    required int maxChars,
+  }) async {
+    final request = DocxReadRequest.of(
+      length: body.length,
+      offset: offset,
+      maxChars: maxChars < maxWindowChars ? maxChars : maxWindowChars,
+    );
+    if (request == null) {
+      return const TextNotRead('an empty body is no Word document');
+    }
+    final document = body;
     final folder = await socket.parent.stat();
     if (folder.type != FileSystemEntityType.directory ||
         folder.mode & _writableByOthers != 0 ||
         await _folderOwner(socket.parent) != _owner.number) {
-      return WordTextNotRead(
+      return TextNotRead(
         "the reader's socket folder is not uid ${_owner.number}'s alone",
       );
     }
     if (await FileSystemEntity.type(socket.path, followLinks: false) !=
         FileSystemEntityType.unixDomainSock) {
-      return const WordTextNotRead("the reader's socket is not a socket");
+      return const TextNotRead("the reader's socket is not a socket");
     }
     final Socket connection;
     try {
@@ -138,27 +146,27 @@ final class DocxReaderOverSocket {
         timeout: timeLimit,
       );
     } on SocketException {
-      return const WordTextNotRead('the reader could not be connected to');
+      return const TextNotRead('the reader could not be connected to');
     }
     try {
       return await _exchange(connection, request, document).timeout(timeLimit);
     } on TimeoutException {
-      return const WordTextNotRead('the reader did not answer in time');
+      return const TextNotRead('the reader did not answer in time');
     } on SocketException {
-      return const WordTextNotRead("the reader's connection failed");
+      return const TextNotRead("the reader's connection failed");
     } finally {
       connection.destroy();
     }
   }
 
-  Future<WordTextRead> _exchange(
+  Future<TextRead> _exchange(
     Socket connection,
     DocxReadRequest request,
     Uint8List document,
   ) async {
     if (_listenerCheck.decide(connection) case final verdict
         when verdict is! Allowed) {
-      return WordTextNotRead("the reader's socket: $verdict");
+      return TextNotRead("the reader's socket: $verdict");
     }
     connection
       ..add(utf8.encode('${jsonEncode(request.toJson())}\n'))
@@ -171,7 +179,7 @@ final class DocxReaderOverSocket {
     final answer = BytesBuilder(copy: false);
     await for (final chunk in connection) {
       if (answer.length + chunk.length > cap) {
-        return WordTextNotRead('the reader answered over $cap bytes');
+        return TextNotRead('the reader answered over $cap bytes');
       }
       answer.add(chunk);
     }
@@ -179,10 +187,10 @@ final class DocxReaderOverSocket {
     try {
       line = utf8.decode(answer.takeBytes());
     } on FormatException {
-      return const WordTextNotRead('the reader answered bytes not UTF-8');
+      return const TextNotRead('the reader answered bytes not UTF-8');
     }
     if (line.indexOf('\n') != line.length - 1) {
-      return const WordTextNotRead('the reader did not answer one line');
+      return const TextNotRead('the reader did not answer one line');
     }
     final DocxReadAnswer decoded;
     try {
@@ -190,15 +198,19 @@ final class DocxReaderOverSocket {
         JsonObject.decodeReplacingNonInterchangeCharacters(line),
       );
     } on FormatException {
-      return const WordTextNotRead('the reader answered no answer');
+      return const TextNotRead('the reader answered no answer');
     }
     return switch (decoded) {
-      DocxRefusalAnswer(:final reason) => WordTextNotRead(
+      DocxRefusalAnswer(:final reason) => TextNotRead(
         'the reader refused: ${reason.name}',
       ),
       final DocxWindowAnswer window when window.answers(request) =>
-        WordTextWindowRead(window),
-      DocxWindowAnswer() => const WordTextNotRead(
+        TextWindowRead(
+          text: window.text,
+          start: window.start,
+          total: window.total,
+        ),
+      DocxWindowAnswer() => const TextNotRead(
         'the reader answered a window the request did not ask for',
       ),
     };

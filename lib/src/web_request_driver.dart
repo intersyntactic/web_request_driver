@@ -14,7 +14,7 @@ import 'credential.dart';
 import 'logbook_web_requests.dart' show recordable;
 import 'socket_over_raw_socket.dart';
 import 'web_request_sender.dart';
-import 'word_document_reader.dart';
+import 'body_programs.dart';
 
 /// One HTTP response: its [status], its [body] or null when the body ran
 /// past the call's limit, and the address a redirect names in [location].
@@ -51,6 +51,13 @@ final class OutgoingGet extends OutgoingRequest {
   const OutgoingGet(super.url, {super.authorization});
 }
 
+/// A body as it goes on the wire: its [bytes] and their [contentType].
+typedef SentBody = ({Uint8List bytes, ContentType contentType});
+
+/// [body]'s text as it goes on the wire, in UTF-8.
+SentBody sentText(RequestBody body) =>
+    (bytes: utf8.encode(body.text), contentType: body.contentType);
+
 /// A request that changes something, carrying [body] when there is one.
 final class OutgoingChange extends OutgoingRequest {
   const OutgoingChange(
@@ -61,7 +68,7 @@ final class OutgoingChange extends OutgoingRequest {
   });
 
   final ChangingMethod method;
-  final RequestBody? body;
+  final SentBody? body;
 }
 
 /// Not one byte of the request was sent to [host], so trying it again can
@@ -115,8 +122,8 @@ final class WebRequestDriver {
   /// Listens on [socket], carrying out requests under [accounts] for the
   /// user [caller] alone. A socket file nothing listens on is replaced.
   /// [http], [now], [log] and [socketUserReader] are `dart:io`'s, the
-  /// clock's, silence and the running kernel's by default; [readWordText]
-  /// is as [WebRequestSender] takes it.
+  /// clock's, silence and the running kernel's by default; [readers] and
+  /// [builders] are as [WebRequestSender] takes them.
   static Future<WebRequestDriver> start(
     Map<Account, Credential> accounts, {
     required UserId caller,
@@ -125,7 +132,8 @@ final class WebRequestDriver {
     DateTime Function()? now,
     void Function(String line)? log,
     SocketUserReader? socketUserReader,
-    ReadsWordDocumentText? readWordText,
+    Map<ProgramRelease, ReadsBodyText> readers = const {},
+    Map<ProgramRelease, BuildsBodyBytes> builders = const {},
     int maxBodyBytes = defaultMaxBodyBytes,
   }) async {
     final lines = neverThrowing(log ?? (_) {});
@@ -135,7 +143,8 @@ final class WebRequestDriver {
         http: http,
         now: now,
         log: lines,
-        readWordText: readWordText,
+        readers: readers,
+        builders: builders,
         maxBodyBytes: maxBodyBytes,
       ),
       lines,
@@ -298,7 +307,7 @@ Future<HttpResult> httpCall(
     }
     if (body != null) {
       req.headers.set(HttpHeaders.contentTypeHeader, body.contentType.value);
-      req.add(utf8.encode(body.text));
+      req.add(body.bytes);
     }
     final res = await req.close().timeout(quiet);
     final location = res.headers.value(HttpHeaders.locationHeader);

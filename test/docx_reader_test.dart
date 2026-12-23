@@ -64,7 +64,7 @@ void main() {
     timeLimit: timeLimit ?? DocxReaderOverSocket.defaultTimeLimit,
   );
 
-  String whyNot(WordTextRead read) => (read as WordTextNotRead).why;
+  String whyNot(TextRead read) => (read as TextNotRead).why;
 
   setUp(() async {
     socket = await freshSocket();
@@ -78,19 +78,39 @@ void main() {
         'window': {'text': 'héllo 🙂', 'start': 0, 'end': 7, 'total': 20},
       }),
     );
-    final read = await client().read(request, document);
-    final window = (read as WordTextWindowRead).window;
+    final read = await client().read(document, offset: 0, maxChars: 10);
+    final window = read as TextWindowRead;
     expect(window.text, 'héllo 🙂');
+    expect(window.start, 0);
     expect(window.total, 20);
     expect(received.single.line, jsonEncode(request.toJson()));
     expect(received.single.bytes, document);
     expect(received.single.ended, isTrue);
   });
 
+  test('a window wider than the reader cuts asks for what it cuts', () async {
+    await fakeReader((_) => line({'refused': 'timedOut'}));
+    await client().read(document, offset: 0, maxChars: 500000);
+    expect(jsonDecode(received.single.line), {
+      'length': 4,
+      'offset': 0,
+      'maxChars': maxWindowChars,
+    });
+  });
+
+  test('an empty body is not sent to the reader', () async {
+    await fakeReader((_) => line({'refused': 'timedOut'}));
+    expect(
+      whyNot(await client().read(Uint8List(0), offset: 0, maxChars: 10)),
+      'an empty body is no Word document',
+    );
+    expect(received, isEmpty);
+  });
+
   test('a refusal is its reason alone', () async {
     await fakeReader((_) => line({'refused': 'expansionRatioTooHigh'}));
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       'the reader refused: expansionRatioTooHigh',
     );
   });
@@ -102,7 +122,7 @@ void main() {
       }),
     );
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       'the reader answered a window the request did not ask for',
     );
   });
@@ -113,14 +133,17 @@ void main() {
         'window': {'text': 'x' * 11, 'start': 0, 'end': 11, 'total': 20},
       }),
     );
-    expect(await client().read(request, document), isA<WordTextNotRead>());
+    expect(
+      await client().read(document, offset: 0, maxChars: 10),
+      isA<TextNotRead>(),
+    );
   });
 
   test('an answer past its cap is refused unread', () async {
     final cap = DocxReaderOverSocket.answerCap(request);
     await fakeReader((_) => List.filled(cap + 1, 0x20));
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       'the reader answered over $cap bytes',
     );
   });
@@ -128,7 +151,7 @@ void main() {
   test('an answer that is not UTF-8 is refused', () async {
     await fakeReader((_) => [0xff, 0xfe, 10]);
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       'the reader answered bytes not UTF-8',
     );
   });
@@ -141,21 +164,21 @@ void main() {
       ],
     );
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       'the reader did not answer one line',
     );
   });
 
   test('an answer that is no answer is refused, without its text', () async {
     await fakeReader((_) => line({'refused': 'a stranger says hi'}));
-    final why = whyNot(await client().read(request, document));
+    final why = whyNot(await client().read(document, offset: 0, maxChars: 10));
     expect(why, 'the reader answered no answer');
     expect(why, isNot(contains('stranger')));
   });
 
   test('no reader listening is no window', () async {
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       "the reader's socket is not a socket",
     );
   });
@@ -165,7 +188,7 @@ void main() {
     expect(
       whyNot(
         await client(timeLimit: const Duration(milliseconds: 300))
-            .read(request, document),
+            .read(document, offset: 0, maxChars: 10),
       ),
       'the reader did not answer in time',
     );
@@ -178,7 +201,7 @@ void main() {
       socket,
       owner: someoneElse,
       folderOwner: (_) async => someoneElse.number,
-    ).read(request, document);
+    ).read(document, offset: 0, maxChars: 10);
     expect(whyNot(read), startsWith("the reader's socket: "));
     // The fake reader sees the connection close with nothing on it.
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -190,7 +213,7 @@ void main() {
     await fakeReader((_) => line({'refused': 'timedOut'}));
     await Process.run('chmod', ['0777', socket.parent.path]);
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       "the reader's socket folder is not uid $myUid's alone",
     );
     expect(received, isEmpty);
@@ -202,7 +225,7 @@ void main() {
       socket,
       owner: me,
       folderOwner: (_) async => myUid + 1,
-    ).read(request, document);
+    ).read(document, offset: 0, maxChars: 10);
     expect(
       whyNot(read),
       "the reader's socket folder is not uid $myUid's alone",
@@ -224,7 +247,7 @@ void main() {
     });
     await Link(socket.path).create(elsewhere.path);
     expect(
-      whyNot(await client().read(request, document)),
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
       "the reader's socket is not a socket",
     );
     expect(connected, isFalse);

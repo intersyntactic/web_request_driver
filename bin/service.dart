@@ -47,6 +47,10 @@ import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show DriverName;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_docx_module/is_docx_module.dart'
+    show docxModuleVersion, docxToTextProgram, markdownToDocxProgram;
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show ProgramRelease;
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 
 Future<void> main() async {
@@ -62,41 +66,54 @@ Future<void> main() async {
   } on Exception catch (e) {
     _fail('$e');
   }
-  final readWordText = _docxReader(env);
+  final programs = _bodyPrograms(env);
   switch (env['DRIVER_NAME']) {
     case null:
-      await _serveTheSocket(env, accounts, readWordText, stop);
+      await _serveTheSocket(env, accounts, programs, stop);
     case final name:
       final driver = DriverName.parse(name);
       if (driver == null || WebDriver.named(driver) == null) {
         _fail('DRIVER_NAME "$name" is not ${WebDriver.web.name}');
       }
-      await _takeFromTheLogbook(env, accounts, readWordText, stop);
+      await _takeFromTheLogbook(env, accounts, programs, stop);
   }
 }
 
-/// The docx reader's client when `DOCX_READER_SOCKET` names its socket.
-/// The reader it speaks to is is_docx_module's release, so a version that
-/// doesn't parse stops the start here rather than every read later.
-ReadsWordDocumentText? _docxReader(Map<String, String> env) {
+/// The programs this driver runs on a body, each under the release a
+/// grant names: is_docx_module's builder of a `.docx` from Markdown, and its
+/// reader of a `.docx`'s text when `DOCX_READER_SOCKET` names the reader's
+/// socket. A release that doesn't parse stops the start here rather than
+/// every request later.
+typedef BodyPrograms = ({
+  Map<ProgramRelease, ReadsBodyText> readers,
+  Map<ProgramRelease, BuildsBodyBytes> builders,
+});
+
+BodyPrograms _bodyPrograms(Map<String, String> env) {
+  ProgramRelease release(String program) =>
+      docxRelease(program) ??
+      _fail('$program@$docxModuleVersion is not a program release');
+  final builders = {release(markdownToDocxProgram): buildDocx};
   final socket = env['DOCX_READER_SOCKET'];
-  if (socket == null) return null;
+  if (socket == null) return (readers: const {}, builders: builders);
   if (!isDocxReaderSocketPath(socket)) {
     _fail(
       'DOCX_READER_SOCKET "$socket" is not '
       '/run/is-<agency>-docx-reader/reader.sock',
     );
   }
-  if (WebRequestSender.readerVersion == null) {
-    _fail("the linked is_docx_module's version is not a DocxModuleVersion");
-  }
-  return DocxReaderOverSocket(File(socket)).read;
+  return (
+    readers: {
+      release(docxToTextProgram): DocxReaderOverSocket(File(socket)).read,
+    },
+    builders: builders,
+  );
 }
 
 Future<void> _serveTheSocket(
   Map<String, String> env,
   Map<Account, Credential> accounts,
-  ReadsWordDocumentText? readWordText,
+  BodyPrograms programs,
   Future<void> stop,
 ) async {
   final [socket, caller] = [
@@ -117,7 +134,8 @@ Future<void> _serveTheSocket(
       caller: uid,
       socket: File(socket),
       log: stdout.writeln,
-      readWordText: readWordText,
+      readers: programs.readers,
+      builders: programs.builders,
     );
   } on Object catch (e) {
     _fail('$e');
@@ -134,7 +152,7 @@ Future<void> _serveTheSocket(
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
   Map<Account, Credential> accounts,
-  ReadsWordDocumentText? readWordText,
+  BodyPrograms programs,
   Future<void> stop,
 ) async {
   for (final name in [
@@ -162,7 +180,8 @@ Future<void> _takeFromTheLogbook(
     web: WebRequestSender(
       accounts,
       log: stdout.writeln,
-      readWordText: readWordText,
+      readers: programs.readers,
+      builders: programs.builders,
     ),
   );
   stdout.writeln(

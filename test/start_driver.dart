@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -97,36 +98,39 @@ HttpCall callingFake(
   Set<String> notPublicHosts = const {},
   Set<String> unreachableHosts = const {},
   void Function(Uri url)? refused,
-}) =>
-    (request, maxBytes) => switch (request) {
-      _ when notPublicHosts.contains(request.url.host) => throw _refuse(
-        request.url,
-        NotPublicAddressRefused(request.url.host),
-        refused,
-      ),
-      _ when unreachableHosts.contains(request.url.host) => throw _refuse(
-        request.url,
-        NotConnected(request.url.host, 'no address answered'),
-        refused,
-      ),
-      OutgoingGet() => site(
-        Method.get,
-        request.url,
-        {'authorization': ?request.authorization},
-        '',
-        maxBytes,
-      ),
-      OutgoingChange(:final method, :final body) => site(
-        method.method,
-        request.url,
-        {
-          'authorization': ?request.authorization,
-          'content-type': ?body?.contentType.value,
-        },
-        body?.text ?? '',
-        maxBytes,
-      ),
-    };
+  void Function(Uint8List bytes)? sentBytes,
+}) => (request, maxBytes) {
+  if (request case OutgoingChange(:final body?)) sentBytes?.call(body.bytes);
+  return switch (request) {
+    _ when notPublicHosts.contains(request.url.host) => throw _refuse(
+      request.url,
+      NotPublicAddressRefused(request.url.host),
+      refused,
+    ),
+    _ when unreachableHosts.contains(request.url.host) => throw _refuse(
+      request.url,
+      NotConnected(request.url.host, 'no address answered'),
+      refused,
+    ),
+    OutgoingGet() => site(
+      Method.get,
+      request.url,
+      {'authorization': ?request.authorization},
+      '',
+      maxBytes,
+    ),
+    OutgoingChange(:final method, :final body) => site(
+      method.method,
+      request.url,
+      {
+        'authorization': ?request.authorization,
+        'content-type': ?body?.contentType.value,
+      },
+      body == null ? '' : utf8.decode(body.bytes, allowMalformed: true),
+      maxBytes,
+    ),
+  };
+};
 
 NothingSent _refuse(Uri url, NothingSent why, void Function(Uri)? refused) {
   refused?.call(url);
@@ -145,7 +149,9 @@ Future<CarriesOutWebRequests> startDriver(
   void Function(Uri url)? refused,
   DateTime Function()? now,
   void Function(String line)? log,
-  ReadsWordDocumentText? readWordText,
+  void Function(Uint8List bytes)? sentBytes,
+  Map<ProgramRelease, ReadsBodyText> readers = const {},
+  Map<ProgramRelease, BuildsBodyBytes> builders = const {},
   int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
 }) async {
   if (http == null &&
@@ -164,10 +170,12 @@ Future<CarriesOutWebRequests> startDriver(
             notPublicHosts: notPublicHosts,
             unreachableHosts: unreachableHosts,
             refused: refused,
+            sentBytes: sentBytes,
           ),
     now: now,
     log: log,
-    readWordText: readWordText,
+    readers: readers,
+    builders: builders,
     maxBodyBytes: maxBodyBytes,
   );
   addTearDown(driver.close);

@@ -17,7 +17,7 @@ dependencies:
   crypto: ^3.0.8
   is_account_vocabulary: ^0.2.0
   is_conversation_vocabulary: ^0.14.0
-  is_docx_module: ^0.4.0
+  is_docx_module: ^0.5.0
   is_driver_unit_take_loop: ^0.9.0
   is_driver_version_check: ^0.10.0
   is_flight_director_entries: ^0.4.0
@@ -27,15 +27,33 @@ dependencies:
   is_outcome_vocabulary: ^0.5.0
   is_unix_socket_user_check: ^0.5.0
   is_web_address_vocabulary: ^0.4.4
-  is_web_request_vocabulary: ^0.13.1
+  is_web_request_vocabulary: ^0.13.2
 
 dev_dependencies:
   is_action_vocabulary: ^0.4.0
   is_agent_loop_entries: ^0.4.0
   is_content_id: ^0.2.1
-  is_flight_rules: ^0.32.0
+  is_flight_rules: ^0.32.2
   is_logbook: ^0.17.2
   is_relative_path_vocabulary: ^0.2.2
   is_trajectory_os_user_vocabulary: ^0.4.0
   lints: ^6.1.0
   test: ^1.33.0
+
+# Until is_web_request_vocabulary 0.13.2 (web_request_vocabulary PR 50),
+# is_docx_module 0.5.0 (docx_module PR 51) and is_flight_rules 0.32.2 are
+# published.
+dependency_overrides:
+  is_web_request_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/web_request_vocabulary.git
+      ref: d485d066
+  is_docx_module:
+    git:
+      url: https://github.com/intersyntactic/docx_module.git
+      ref: b23709d
+      path: packages/module
+  is_flight_rules:
+    git:
+      url: https://github.com/intersyntactic/flight_rules.git
+      ref: 5fc657dbd2c6b751180b2482c2a152d2445ec09e

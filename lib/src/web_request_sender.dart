@@ -7,16 +7,14 @@ import 'dart:typed_data';
 import 'package:checked_json/checked_json.dart'
     show JsonValue, replaceNonInterchangeCharacters;
 import 'package:crypto/crypto.dart' as crypto;
-import 'package:is_docx_module/is_docx_module.dart'
-    show DocxReadRequest, docxWriterVersion, maxWindowChars;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
+import 'body_programs.dart';
 import 'credential.dart';
 import 'web_request_driver.dart';
-import 'word_document_reader.dart';
 
 /// Carries out granted web requests under named accounts. It holds each
 /// account's secret, so it runs only in the driver's own process; both the
@@ -24,31 +22,30 @@ import 'word_document_reader.dart';
 /// the flight director granted.
 final class WebRequestSender implements CarriesOutWebRequests {
   /// Sends under [accounts]. [http], [now] and [log] are `dart:io`'s, the
-  /// clock's and silence by default. [_readWordText] reads a Word document's
-  /// text, through the docx reader; with none, a grant to read one is
-  /// refused before anything is sent.
+  /// clock's and silence by default. [readers] cut windows of a fetched
+  /// body's text and [builders] build a body's bytes, each under the
+  /// program release a grant names; a grant naming one this driver doesn't
+  /// have is refused before anything is sent.
   WebRequestSender(
     Map<Account, Credential> accounts, {
     HttpCall? http,
     DateTime Function()? now,
     void Function(String line)? log,
-    this._readWordText,
+    Map<ProgramRelease, ReadsBodyText> readers = const {},
+    Map<ProgramRelease, BuildsBodyBytes> builders = const {},
     this.maxBodyBytes = defaultMaxBodyBytes,
   }) : _accounts = Map.unmodifiable(accounts),
        _http = http ?? httpCall,
        _now = now ?? DateTime.now,
-       _log = neverThrowing(log ?? _silent);
+       _log = neverThrowing(log ?? _silent),
+       _readers = Map.unmodifiable(readers),
+       _builders = Map.unmodifiable(builders);
 
   final Map<Account, Credential> _accounts;
   final HttpCall _http;
   final DateTime Function() _now;
-  final ReadsWordDocumentText? _readWordText;
-
-  /// The docx reader this driver speaks to: the one released with the
-  /// is_docx_module it links, which its unit runs. Null only for a module
-  /// whose version string doesn't parse, which the service refuses to start
-  /// with; a grant then names a reader this driver doesn't have.
-  static final readerVersion = DocxModuleVersion.parse(docxWriterVersion);
+  final Map<ProgramRelease, ReadsBodyText> _readers;
+  final Map<ProgramRelease, BuildsBodyBytes> _builders;
 
   /// The largest body read from a site. A body kept for the logbook that is
   /// larger is [StoppedPartway].
@@ -104,21 +101,25 @@ final class WebRequestSender implements CarriesOutWebRequests {
     if (granted.savesToFile != null) {
       return const NothingRan('this driver saves no files');
     }
-    final reading = granted.readsWordText;
     final window = request.readAs;
-    if (reading != null) {
-      if (_readWordText == null) {
-        return const NothingRan('this driver has no docx reader');
-      }
-      if (reading.readerVersion != readerVersion) {
-        return NothingRan(
-          'docx reader ${reading.readerVersion} granted; '
-          'this driver reads with $readerVersion',
-        );
-      }
+    ReadsBodyText? reader;
+    if (granted.readsText case final reading?) {
       if (window == null) {
-        return const NothingRan('a grant to read Word text with no window');
+        return const NothingRan('a grant to read text with no window');
       }
+      reader = _readers[reading.reader];
+      if (reader == null) {
+        return NothingRan('this driver has no reader ${reading.reader}');
+      }
+    }
+    final SentBody? body;
+    final BuiltBody? built;
+    switch (_body(granted)) {
+      case _BodyRefused(:final why):
+        return NothingRan(why);
+      case _BodyReady(:final sent, :final record):
+        body = sent;
+        built = record;
     }
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
@@ -170,7 +171,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
             changing,
             url,
             authorization: authorization,
-            body: request.body,
+            body: body,
           );
     // From here on the request has gone out, so a stop is partway. Its
     // done is null: before an answer nothing is known, and after a
@@ -216,10 +217,11 @@ final class WebRequestSender implements CarriesOutWebRequests {
             why: '$at answered ${r.status}, not an HTTP status',
             done: null,
           );
-        case SuccessfulStatus() when window != null && reading != null:
-          return _cutFromWordDocument(
+        case SuccessfulStatus() when window != null && reader != null:
+          return _cutFromBody(
             request,
             window,
+            reader,
             at,
             status,
             r.body,
@@ -234,6 +236,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
             r.body,
             redirects,
             withoutAccount: withoutAccount,
+            built: built,
           );
         case UnsuccessfulStatus():
           return _unsuccessful(
@@ -242,6 +245,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
             r.body,
             redirects,
             withoutAccount: withoutAccount,
+            built: built,
           );
         case RedirectStatus():
           final decision = switch (r.location) {
@@ -260,6 +264,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
                   status,
                   decision,
                   redirects: redirects,
+                  builtBody: built,
                 ),
               );
             case FollowRedirect(:final fetch, :final goesAsAccount):
@@ -316,6 +321,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
     Uint8List? bytes,
     List<Origin> redirects, {
     required bool withoutAccount,
+    required BuiltBody? built,
   }) {
     final account = request.account;
     final kept = _keep(request.keep, keeps, bytes);
@@ -348,6 +354,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
       created: created,
       body: body,
       redirects: redirects,
+      builtBody: built,
     );
     switch (kept) {
       case Ran(output: final kept):
@@ -358,21 +365,21 @@ final class WebRequestSender implements CarriesOutWebRequests {
     }
   }
 
-  /// A 2xx from [at] under a grant to read Word text: [window] of the
-  /// document's text, read by the docx reader from [bytes], in place of
-  /// any body. The bytes are never kept; their sha256 is. A window the
-  /// reader didn't give, for whatever reason, stops partway, since the
-  /// fetch itself was done.
-  Future<Outcome<WebResponse>> _cutFromWordDocument(
+  /// A 2xx from [at] under a grant to read text: [window] of the body's
+  /// text, cut by [reader] from [bytes], in place of any body. The bytes
+  /// are never kept; their sha256 is. A window the reader didn't give, for
+  /// whatever reason, stops partway, since the fetch itself was done.
+  Future<Outcome<WebResponse>> _cutFromBody(
     ProposedRequest request,
-    WordTextWindow window,
+    TextWindow window,
+    ReadsBodyText reader,
     Origin at,
     SuccessfulStatus status,
     Uint8List? bytes,
     List<Origin> redirects,
   ) async {
     Outcome<WebResponse> notRead(String why) {
-      _log('${_logStart(request, redirects)}$status: no Word text: $why');
+      _log('${_logStart(request, redirects)}$status: no text: $why');
       return StoppedPartway(
         why: '$at: $why',
         done: SuccessfulResponse(status, redirects: redirects),
@@ -380,40 +387,74 @@ final class WebRequestSender implements CarriesOutWebRequests {
     }
 
     if (bytes == null) return notRead('body over $maxBodyBytes bytes');
-    // The reader cuts at most maxWindowChars; fewer than asked is a window
-    // the grant allows, as a window ending at a line break is.
-    final asked = DocxReadRequest.of(
-      length: bytes.length,
-      offset: window.offset,
-      maxChars: min(window.maxChars, maxWindowChars),
-    );
-    if (asked == null) return notRead('an empty body is no Word document');
     final sha256 = Sha256.parse(crypto.sha256.convert(bytes).toString())!;
-    switch (await _readWordText!(asked, bytes)) {
-      case WordTextNotRead(:final why):
-        return notRead(why);
-      case WordTextWindowRead(window: final read):
-        final cut = WordTextCut.of(sha256: sha256, totalChars: read.total);
+    switch (await reader(
+      bytes,
+      offset: window.offset,
+      maxChars: window.maxChars,
+    )) {
+      case TextNotRead(:final why):
+        return notRead('${window.reader}: $why');
+      case TextWindowRead(:final text, :final start, :final total):
+        final cut = TextCut.of(sha256: sha256, totalChars: total, start: start);
         if (cut == null) {
-          return notRead('the reader answered a negative length');
+          return notRead('${window.reader} answered a start past the end');
         }
         final changed = window.cutFrom != null && window.cutFrom != sha256;
+        final chars = text.runes.length;
         _log(
           '${_logStart(request, redirects)}$status '
-          '${changed ? 'a changed' : 'read a'} Word document, '
-          '${changed ? 'no text' : 'characters ${read.start} to ${read.end}'} '
-          'of ${read.total}',
+          '${changed ? 'a changed body, no text' : 'characters $start to ${start + chars}'} '
+          'of $total, read by ${window.reader}',
         );
         return Ran(
-          SuccessfulResponse.cutFromWordDocument(
+          SuccessfulResponse.cutFromBody(
             status,
             cut,
             text: changed
                 ? null
-                : TextBody(replaceNonInterchangeCharacters(read.text)),
+                : TextBody(replaceNonInterchangeCharacters(text)),
             redirects: redirects,
           ),
         );
+    }
+  }
+
+  /// What [granted]'s body sends: its text, or for a body built by a
+  /// program, the bytes that program builds from its text, which only a
+  /// grant to build it lets through, with the builder the grant names. A
+  /// builder this driver doesn't have, or one that refuses the text, is
+  /// refused here, before anything is sent.
+  _BodyToSend _body(GrantedRequest granted) {
+    final body = granted.proposed.body;
+    final builds = granted.buildsBody;
+    final builder = body?.builtBy;
+    if (body == null || builder == null) {
+      if (builds != null) {
+        return const _BodyRefused('a grant to build a body with no built body');
+      }
+      return _BodyReady(body == null ? null : sentText(body), null);
+    }
+    if (builds == null || builds.builder != builder) {
+      return _BodyRefused('a body built by $builder with no grant to build it');
+    }
+    final build = _builders[builder];
+    if (build == null) {
+      return _BodyRefused('this driver has no builder $builder');
+    }
+    switch (build(body.text)) {
+      case BodyNotBuilt(:final why):
+        return _BodyRefused('$builder: $why');
+      case BodyBuilt(:final bytes):
+        final record = BuiltBody.of(
+          sha256: Sha256.parse(crypto.sha256.convert(bytes).toString())!,
+          sizeInBytes: bytes.length,
+          builder: builder,
+        )!;
+        return _BodyReady((
+          bytes: bytes,
+          contentType: body.contentType,
+        ), record);
     }
   }
 
@@ -434,6 +475,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
     Uint8List? bytes,
     List<Origin> redirects, {
     required bool withoutAccount,
+    required BuiltBody? built,
   }) {
     final account = request.account;
     final text = bytes == null || withoutAccount
@@ -452,6 +494,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
             ? null
             : _word(_accounts[account]?.refusedBecause?.read(text)),
         redirects: redirects,
+        builtBody: built,
       ),
     );
   }
@@ -569,7 +612,9 @@ final class WebRequestSender implements CarriesOutWebRequests {
         OutgoingChange(
           ChangingMethod.post,
           app.tokenUrl,
-          body: RequestBody(app.tokenForm, ContentType.formUrlEncoded),
+          body: sentText(
+            RequestBody(app.tokenForm, ContentType.formUrlEncoded),
+          ),
         ),
         _maxTokenBytes,
       );
@@ -640,6 +685,25 @@ final class WebRequestSender implements CarriesOutWebRequests {
       return null;
     }
   }
+}
+
+/// A request's body made ready to send, or why it can't be.
+sealed class _BodyToSend {
+  const _BodyToSend();
+}
+
+/// [sent], and [record] when a program built it.
+final class _BodyReady extends _BodyToSend {
+  const _BodyReady(this.sent, this.record);
+
+  final SentBody? sent;
+  final BuiltBody? record;
+}
+
+final class _BodyRefused extends _BodyToSend {
+  const _BodyRefused(this.why);
+
+  final String why;
 }
 
 final class _Token {

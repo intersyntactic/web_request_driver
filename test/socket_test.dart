@@ -29,7 +29,7 @@ typedef Sent = ({
   Method method,
   Uri url,
   String? authorization,
-  RequestBody? body,
+  ({String text, ContentType contentType})? body,
 });
 
 void main() {
@@ -56,7 +56,9 @@ void main() {
         method: method.method,
         url: url,
         authorization: request.authorization,
-        body: body,
+        body: body == null
+            ? null
+            : (text: utf8.decode(body.bytes), contentType: body.contentType),
       ),
     });
     final (status, answerJson) = url.path == '/refuse'

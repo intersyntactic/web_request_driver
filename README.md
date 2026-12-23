@@ -126,43 +126,67 @@ it names a site but never an address's query or anything the site sent: a
 network failure gives its site and what failed (`Connection closed before
 full header was received`), not the address it failed at.
 
-## Reading a Word document's text
+## Programs run on a body
 
-A grant to read a Word document's text (`GrantedRequest.readingWordText`)
-fetches the document like any GET, then hands its bytes to the docx
-reader and keeps only the window of text the reader cuts:
-`SuccessfulResponse.cutFromWordDocument`, with the bytes' sha256 and the
-document's length in characters. The bytes are never kept or logged.
+A grant can name a program, by name and version (`ProgramRelease`), to
+run on a request's body: a reader that cuts a window of a fetched body's
+text, or a builder that turns a body's source text into the bytes sent.
+The driver runs exactly the release a grant names. Its table of releases
+is fixed at start-up; a grant naming one it doesn't have is refused
+before anything is sent. Today the table holds is_docx_module's two
+programs, at the version the driver links:
 
-The reader is is_docx_module's program, run by systemd once per
+- `is_docx_module.markdown_to_docx`, the builder, always.
+- `is_docx_module.docx_to_text`, the reader, when `DOCX_READER_SOCKET`
+  names its socket.
+
+### Reading a body's text
+
+A grant to read text (`GrantedRequest.readingText`) fetches the body like
+any GET, then hands its bytes to the reader and keeps only the window of
+text it cuts: `SuccessfulResponse.cutFromBody`, with the bytes' sha256,
+the text's length in characters and where the window starts, which the
+reader may put one past the offset asked for rather than split an escape.
+The bytes are never kept or logged. A window whose `cutFrom` names a
+different sha256 keeps no text: the new sha256 says the body changed. A
+reader that refuses or fails is `StoppedPartway`, the fetch done and its
+body not kept.
+
+The docx reader runs in its own process, started by systemd once per
 connection as its own user, with no network and no secrets: a stranger's
 zip is never parsed in the process that holds the accounts. Its answer is
 untrusted: capped at six bytes a character asked for, timed (15 s in
 all), decoded as strict UTF-8 and checked against the request
-(`DocxWindowAnswer.answers`). A refusal, a failure or no reader at all is
-`StoppedPartway`, the fetch done and its body not kept.
+(`DocxWindowAnswer.answers`). A window wider than it cuts at once
+(`maxWindowChars`) asks for that many.
 
 Before a byte is sent the driver checks who listens. systemd listens for
 the reader, so the kernel names root, never the reader's user; what proves
-the listener is root's is the socket's folder, which only its owner may
-write. So the folder must be root's and writable by no one else (its
-owner read with `ls -nd`, since `dart:io` gives no owner), the socket must
-be a socket and not a link, and the listener must be root.
+the listener is root's is the socket's folder. So the folder must be
+root's and writable by no one else (its owner read with `ls -nd`, since
+`dart:io` gives no owner), the socket must be a socket and not a link, and
+the listener must be root. `DOCX_READER_SOCKET` must be
+`/run/is-<agency>-docx-reader/reader.sock`, so every folder above the
+socket's is root's by construction; any other path stops the start. The
+socket's group, the agency's web driver alone (mode 0660), is what keeps
+one agency's driver from another agency's reader: the kernel refuses the
+connection.
 
-- The service reads the reader's socket from `DOCX_READER_SOCKET`, which
-  must be `/run/is-<agency>-docx-reader/reader.sock`, so every folder
-  above the socket's is root's by construction; any other path stops the
-  start. Unset, a grant to read is refused before anything is sent.
-- The grant names the reader's version; the driver reads only with its
-  own, the version of the is_docx_module it links, and refuses any
-  other before anything is sent.
-- A window that asks for more than the reader cuts at once
-  (`maxWindowChars`) is cut to that; a shorter window is one the grant
-  allows.
-- A window whose `cutFrom` names a different sha256 than the document's
-  keeps no text: the new sha256 says the document changed.
-- A grant to save a body to a file (`GrantedRequest.savingToFile`) is
-  refused before anything is sent: this driver saves no files.
+### Sending a built body
+
+A grant to send a built body (`GrantedRequest.sendingBuiltBody`) has the
+driver build the bytes from the body's text with the builder it names, and
+send those, as the grant's media type, never the text itself. Every
+response to it, a refusal or a redirect too, carries `builtBody`: the
+bytes' sha256, size and builder. Text the builder refuses, or a builder
+the driver doesn't have, sends nothing (`NothingRan`). A builder's
+release builds the same bytes from the same text, so the logged request
+still names them when a send stops partway. The docx builder runs in this
+process: what it is given is text a flight rule allowed, not a stranger's
+file, and it refuses past its own limits on source and output.
+
+A grant to save a body to a file (`GrantedRequest.savingToFile`) is
+refused before anything is sent: this driver saves no files.
 
 ## Accounts
 
