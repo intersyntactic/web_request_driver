@@ -16,9 +16,11 @@
   them, recording `builtBody` on every response. `OutgoingChange` carries
   bytes (`SentBody`).
 - Refuses, before anything is sent, a grant to save a file.
+- A builder that throws is `NothingRan`: nothing was sent.
 - On is_docx_module ^0.5.0, crypto ^3.0.8, is_web_request_vocabulary
-  ^0.13.2, is_web_address_vocabulary ^0.4.5 and, in development,
-  is_flight_rules ^0.32.2.
+  ^0.13.2, is_web_address_vocabulary ^0.4.5, is_flight_director_entries
+  ^0.4.1 (whose allows carry `readsText` and `buildsBody`) and, in
+  development, is_flight_rules ^0.32.2.
 
 ## 0.20.0
 

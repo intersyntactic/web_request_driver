@@ -454,7 +454,17 @@ final class WebRequestSender implements CarriesOutWebRequests {
     if (build == null) {
       return _BodyRefused('this driver has no builder $builder');
     }
-    switch (build(body.text)) {
+    final BodyBuild made;
+    try {
+      made = build(body.text);
+    } on Object catch (e, stack) {
+      // Nothing has been sent, so the outcome must say so: a builder's
+      // failure is no reason to record a request as maybe sent. Only the
+      // type is logged, as in _carryOutAnswering.
+      _log('builder $builder failed: ${e.runtimeType}\n$stack');
+      return _BodyRefused('$builder: failed (${e.runtimeType})');
+    }
+    switch (made) {
       case BodyNotBuilt(:final why):
         return _BodyRefused('$builder: $why');
       case BodyBuilt(:final bytes):

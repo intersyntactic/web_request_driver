@@ -447,6 +447,17 @@ void main() {
       expect(fetched, isEmpty);
     });
 
+    test('a builder that throws sends nothing, and says so', () async {
+      final out = await (await driver(
+        builders: {
+          docxBuilder: (source) =>
+              throw const FormatException('the builder broke'),
+        },
+      )).carryOutWebRequest(writeGrant(markdown));
+      expect((out as NothingRan).why, contains('failed (FormatException)'));
+      expect(fetched, isEmpty);
+    });
+
     test('a builder this driver doesn\'t have sends nothing', () async {
       final out = await (await driver()).carryOutWebRequest(
         writeGrant(markdown),
