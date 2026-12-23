@@ -38,11 +38,15 @@ Keyed by suit slot. A suit holds one trajectory at a time, so a suit's
 folders are that trajectory's.
 
 - `/run/is-<agency>-fetched/<agency>-suit-<i>/`: owner
-  `is-<agency>-web-driver`, group `<agency>-suit-<i>`, 2750. The web driver
-  writes, the suit reads.
-- `/run/is-<agency>-built/<agency>-suit-<i>/`: owner `<agency>-suit-<i>`,
-  group `is-<agency>-web-driver`, 2750. The suit writes, the web driver
-  reads.
+  `is-<agency>-web-driver`, group `<agency>-program-driver-suit-<i>` (that
+  user's own group, no other members), 2750. The web driver writes, the
+  program driver reads.
+- `/run/is-<agency>-built/<agency>-suit-<i>/`: owner
+  `<agency>-program-driver-suit-<i>`, group `is-<agency>-web-driver`, 2750.
+  The program driver writes, the web driver reads.
+- The suit itself, and so every program and the file driver, has no access
+  to either: the suit's program units carry `InaccessiblePaths` on both
+  roots. The program driver's user never runs agent code.
 - Files are 0440 and named by their sha256, written as temp, fsync, chmod,
   rename.
 - **Made and removed by infra's root `<agency>-suit-files@<i>.service`**
@@ -58,18 +62,15 @@ folders are that trajectory's.
 - The web driver never creates or deletes a folder: a missing folder is a
   refusal.
 
-### Who can read the fetched folder
+### Who can reach the folders
 
-The suit's group: the trajectory's programs, by design, and
-`<agency>-file-driver-suit-<i>`, by membership. The file driver can't
-reach it: every action's path is a normal-form RelativePath, opened with
-`openat2` RESOLVE_BENEATH the suit's home, and the service refuses to start
-on a kernel that doesn't confine (is_file_driver 0.15.0, b02b3c4:
-`kernel_files.dart:462-470`, `files_under_root.dart:77-101`). A suit program
-given an absolute path as an argument could read a fetched file; that is
-the same trajectory's data, and the flight rules govern which programs
-take path arguments. Nick accepted this reach at 23:25 on 23 Dec, with the
-flight-rules line below.
+Only the web driver and the program driver, each enforced by the kernel.
+A flight rule can only gate the paths a row names, and the runner and the
+program run as the same user, so any access the suit had would be access
+every program had: a script that opens the file itself needs no row
+argument. So the suit has none. Nick accepted a wider reach at 23:25 on
+23 Dec; this narrows it, and his flight-rules line below still holds but
+no longer carries the boundary.
 
 ## Changes per repo
 
@@ -106,16 +107,20 @@ Owner: program_request_vocabulary; draft by program_driver.
 
 ### program_driver → is_program_driver 0.11.0
 Owner: program_driver.
-- For `FetchedFile`: open `fetched/<suit>/<sha256>` as the suit with
-  O_NOFOLLOW, and check the bytes' sha256 against the name before the
-  program sees any of them (hash first, then pipe; or hash while piping
-  and kill the run on a mismatch, never letting its output count). The
-  program never learns the hash, so this check is the runner's alone.
-- For a built-file stdout: write to a temp file in `built/<suit>/`, hash
-  it, chmod 0440, and rename to `<sha256>` only on exit 0. On any other
-  exit, delete the temp file and render the program's one stderr line
-  through the same closed refusal schema. A refusal can never become a
-  built file.
+- For `FetchedFile`: the program driver (its own user, not the suit)
+  opens `fetched/<suit>/<sha256>` with O_NOFOLLOW, reads it all, and checks
+  the sha256 against the name before any byte reaches the program. It then
+  sends the bytes to the runner over its own socket, and the runner feeds
+  them to stdin. The program never learns the hash, so this check is the
+  program driver's alone.
+- For a built-file stdout: the runner sends the program's stdout back to
+  the program driver as bytes. On exit 0 the program driver hashes it and
+  writes `built/<suit>/<sha256>` (temp, fsync, chmod 0440, rename). On any
+  other exit nothing is written, and the program's one stderr line is
+  rendered through the same closed refusal schema. A refusal can never
+  become a built file.
+- The runner–driver frames become binary-safe. That's program_driver's own
+  wire, not a shared vocabulary.
 - The time limit is the runner's, set by the flight rule's row; a program
   may also keep its own.
 - No path appears in any `Args`.
@@ -162,8 +167,8 @@ Owner: flight_rules.
   window flags, and `markdown_to_docx` with stdin text up to N bytes and
   stdout a built file up to M bytes. Each row sets the run's time limit.
 - No program row may take, as an argument, a path outside the suit's home.
-  This is what keeps a fetched file reachable only through `docx_to_text`. Whether a row may pass any path argument
-  decides the reach in "Who can read the fetched folder".
+  The folders are out of the suit's reach anyway (see "Who can reach the
+  folders"); this line keeps rows from naming anything outside the home.
 
 ### flight_director → is_flight_director_entries 0.5.0
 Owner: flight_director.
@@ -186,8 +191,9 @@ Owner: infra-57, task 483.
 - `suit-files@<i>` and its Requires/PartOf wiring, two tmpfs mounts per
   agency, and the tmpfiles backstop.
 - The web driver gets ReadWritePaths on fetched/ and ReadOnlyPaths on
-  built/, and loses DOCX_READER_SOCKET. program-open@ and
-  program-contained@ get ReadWritePaths on built/.
+  built/, and loses DOCX_READER_SOCKET. The program driver's unit gets
+  read on fetched/ and ReadWritePaths on built/. program-open@ and
+  program-contained@ get InaccessiblePaths on both roots.
 - `docx_to_text` and `markdown_to_docx` go in the programs folder, built from their
   tags. The is_docx_reader socket units go.
 - A deploy test: no web-driver user is in any suit group or another
