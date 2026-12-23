@@ -45,6 +45,8 @@ final postingAs = Account.parse('chat-for-tests')!;
   DenialReason? refused,
   ObjectId? previous,
   PostGrantForTests? postTo,
+  ReadsText? reads,
+  BuildsBody? builds,
 }) {
   final stored = utf8.encode(
     '${ActionProposedByAgentLoop.kind}\n${previous?.hex ?? '-'}\n'
@@ -55,14 +57,22 @@ final postingAs = Account.parse('chat-for-tests')!;
   final Decision decision = switch ((action, refused)) {
     (_, final reason?) => Deny.of(action, reason, reliedOn),
     (FetchAction(:final fetch), null) => AllowedFetch.of(
-      GrantedFetch.of(fetch, rule, keeps, byRow)!,
+      (reads == null
+          ? GrantedFetch.of(fetch, rule, keeps, byRow)
+          : GrantedFetch.readingText(fetch, rule, reads, byRow))!,
       validUntil: validUntil,
       reliedOn: reliedOn,
     ),
     (MakeWebRequestsAction(:final requests), null) => AllowedWebRequests.of(
-      GrantedWebRequests.of([
+      GrantedWebRequests.withBuiltBodies([
         for (final r in requests.requests)
-          (request: r, rule: rule, keeps: keeps, by: byRow),
+          (
+            request: r,
+            rule: rule,
+            keeps: keeps,
+            builds: r.body?.builtBy == null ? null : builds,
+            by: byRow,
+          ),
       ])!,
       validUntil: validUntil,
       reliedOn: reliedOn,
