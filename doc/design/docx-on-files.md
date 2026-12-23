@@ -68,8 +68,8 @@ on a kernel that doesn't confine (is_file_driver 0.15.0, b02b3c4:
 `kernel_files.dart:462-470`, `files_under_root.dart:77-101`). A suit program
 given an absolute path as an argument could read a fetched file; that is
 the same trajectory's data, and the flight rules govern which programs
-take path arguments. Nick decides whether to accept this (web-request-driver
-task 164).
+take path arguments. Nick accepted this reach at 23:25 on 23 Dec, with the
+flight-rules line below.
 
 ## Changes per repo
 
@@ -160,7 +160,9 @@ Owner: flight_rules.
   create pattern stays as is.
 - Program rows: `docx_to_text` with stdin a `FetchedFile` and args only the
   window flags, and `markdown_to_docx` with stdin text up to N bytes and
-  stdout a built file up to M bytes. Each row sets the run's time limit. Whether a row may pass any path argument
+  stdout a built file up to M bytes. Each row sets the run's time limit.
+- No program row may take, as an argument, a path outside the suit's home.
+  This is what keeps a fetched file reachable only through `docx_to_text`. Whether a row may pass any path argument
   decides the reach in "Who can read the fetched folder".
 
 ### flight_director → is_flight_director_entries 0.5.0
