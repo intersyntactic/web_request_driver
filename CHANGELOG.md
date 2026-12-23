@@ -1,26 +1,16 @@
 # Changelog
 
-## 0.21.0
+## 0.22.0
 
-- Runs programs on a body, each under the release a grant names
-  (is_web_request_vocabulary ^0.13.2's `ProgramRelease`), from a table
-  fixed at start-up; a grant naming a release the driver doesn't have is
-  refused before anything is sent. `WebRequestSender` and
-  `WebRequestDriver.start` take `readers` and `builders`.
-- Reads a body's text: under `readingText` it hands the fetched bytes to
-  the reader and keeps the window, its start, the bytes' sha256 and the
-  text's length (`cutFromBody`), never the bytes. `DocxReaderOverSocket`
-  is is_docx_module's reader, over `DOCX_READER_SOCKET`.
-- Sends a built body: under `sendingBuiltBody` it builds the bytes with
-  the named builder (is_docx_module's `.docx` from Markdown) and sends
-  them, recording `builtBody` on every response. `OutgoingChange` carries
-  bytes (`SentBody`).
+- Runs no program on a body: a grant to read a body's text
+  (`readingText`) or to send a built body (`sendingBuiltBody`) is refused
+  before anything is sent. Reading and building are programs the program
+  driver runs on files; this driver only makes web requests.
 - Refuses, before anything is sent, a grant to save a file.
-- A builder that throws is `NothingRan`: nothing was sent.
-- On is_docx_module ^0.5.0, crypto ^3.0.8, is_web_request_vocabulary
-  ^0.13.2, is_web_address_vocabulary ^0.4.5, is_flight_director_entries
-  ^0.4.1 (whose allows carry `readsText` and `buildsBody`) and, in
-  development, is_flight_rules ^0.32.2.
+- `OutgoingChange` carries bytes (`SentBody`).
+- On crypto ^3.0.8, is_web_request_vocabulary ^0.13.2,
+  is_web_address_vocabulary ^0.4.5, is_flight_director_entries ^0.4.1
+  and, in development, is_flight_rules ^0.32.2.
 
 ## 0.20.0
 

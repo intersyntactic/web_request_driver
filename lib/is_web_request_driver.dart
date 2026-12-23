@@ -12,5 +12,3 @@ export 'src/credential.dart'
 export 'src/logbook_web_requests.dart';
 export 'src/web_request_driver.dart' hide MethodOnTheWire;
 export 'src/web_request_sender.dart' show WebRequestSender;
-export 'src/body_programs.dart';
-export 'src/docx_programs.dart';

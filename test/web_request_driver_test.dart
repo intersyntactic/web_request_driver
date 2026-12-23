@@ -144,6 +144,50 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  group('runs no program on a body', () {
+    final program = ProgramRelease.parse(name: 'a_program', version: '1.0.0')!;
+
+    test('refuses a grant to read text, before anything is sent', () async {
+      final window = TextWindow.of(offset: 0, maxChars: 10, reader: program)!;
+      final granted = GrantedRequest.readingText(
+        ProposedRequest.readingText(api, window: window),
+        const FollowsNoRedirect(),
+        reads: ReadsText.upTo(10, reader: program)!,
+      )!;
+      final out = await (await driver()).carryOutWebRequest(granted);
+      expect(out, isA<NothingRan>());
+      expect((out as NothingRan).why, 'this driver reads no text');
+      expect(calls, isEmpty);
+    });
+
+    test('refuses a grant to build a body, before anything is sent', () async {
+      final sends = ContentType.parse('application/octet-stream')!;
+      final granted = GrantedRequest.sendingBuiltBody(
+        ProposedRequest.change(
+          api,
+          method: ChangingMethod.put,
+          body: RequestBody.builtFrom(
+            '# Title',
+            builder: program,
+            contentType: sends,
+          ),
+        ),
+        const FollowsNoRedirect(),
+        builds: BuildsBody.of(
+          builder: program,
+          sends: sends,
+          method: ChangingMethod.put,
+          mostSourceBytes: 100,
+        )!,
+        keeps: const KeepsWholeBody(),
+      )!;
+      final out = await (await driver()).carryOutWebRequest(granted);
+      expect(out, isA<NothingRan>());
+      expect((out as NothingRan).why, 'this driver builds no bodies');
+      expect(calls, isEmpty);
+    });
+  });
+
   test('refuses an account it does not hold', () async {
     expect(
       await (await driver()).carryOutWebRequest(

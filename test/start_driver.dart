@@ -150,8 +150,6 @@ Future<CarriesOutWebRequests> startDriver(
   DateTime Function()? now,
   void Function(String line)? log,
   void Function(Uint8List bytes)? sentBytes,
-  Map<ProgramRelease, ReadsBodyText> readers = const {},
-  Map<ProgramRelease, BuildsBodyBytes> builders = const {},
   int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
 }) async {
   if (http == null &&
@@ -174,8 +172,6 @@ Future<CarriesOutWebRequests> startDriver(
           ),
     now: now,
     log: log,
-    readers: readers,
-    builders: builders,
     maxBodyBytes: maxBodyBytes,
   );
   addTearDown(driver.close);
