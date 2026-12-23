@@ -40,15 +40,10 @@ dev_dependencies:
   lints: ^6.1.0
   test: ^1.33.0
 
-# Until is_docx_module 0.5.0 (docx_module PR 51) and is_flight_rules 0.32.2
-# are published.
+# Until is_docx_module 0.5.0 (docx_module PR 51) is published.
 dependency_overrides:
   is_docx_module:
     git:
       url: https://github.com/intersyntactic/docx_module.git
       ref: e873fae
       path: packages/module
-  is_flight_rules:
-    git:
-      url: https://github.com/intersyntactic/flight_rules.git
-      ref: 98d6cf33

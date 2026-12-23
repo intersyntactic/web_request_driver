@@ -245,11 +245,10 @@ packages:
   is_flight_rules:
     dependency: "direct dev"
     description:
-      path: "."
-      ref: "98d6cf33"
-      resolved-ref: "98d6cf33e85c9e080b93f0572fc103827422dfce"
-      url: "https://github.com/intersyntactic/flight_rules.git"
-    source: git
+      name: is_flight_rules
+      sha256: "9db6311e805f33c306cc9983b3a4c12f46517a845c5bd9c1661a3a8ac8a16834"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.32.2"
   is_logbook:
     dependency: "direct dev"
