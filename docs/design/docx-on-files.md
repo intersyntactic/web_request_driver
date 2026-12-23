@@ -24,8 +24,8 @@ No program knows the others exist; the bytes pass through two folders.
 | Step | Tool (package) | Runs in | Reads | Writes |
 |---|---|---|---|---|
 | fetch | `fetch_file` (share_point) | web driver | the site | `fetched/<suit>/<sha256>` |
-| read | `read_docx` (is_docx_tools) | program driver, `docx_text` | `fetched/` file on stdin | one JSON line: a text window |
-| write | `write_docx` (is_docx_tools) | program driver, `docx_write` | Markdown on stdin, as text | stdout hashed into `built/<suit>/<sha256>` |
+| read | `read_docx` (is_docx_tools) | program driver, `docx_to_text` | `fetched/` file on stdin | one JSON line: a text window |
+| write | `write_docx` (is_docx_tools) | program driver, `markdown_to_docx` | Markdown on stdin, as text | stdout hashed into `built/<suit>/<sha256>` |
 | send | `put_file` (share_point) | web driver | `built/` file | the site |
 
 The model chains them: `fetch_file` answers a hash, `read_docx` takes it;
@@ -107,26 +107,41 @@ Owner: program_request_vocabulary; draft by program_driver.
 ### program_driver → is_program_driver 0.11.0
 Owner: program_driver.
 - For `FetchedFile`: open `fetched/<suit>/<sha256>` as the suit with
-  O_NOFOLLOW, stream it to stdin, hash it while streaming, and kill the run
-  on a mismatch.
+  O_NOFOLLOW, and check the bytes' sha256 against the name before the
+  program sees any of them (hash first, then pipe; or hash while piping
+  and kill the run on a mismatch, never letting its output count). The
+  program never learns the hash, so this check is the runner's alone.
 - For a built-file stdout: write to a temp file in `built/<suit>/`, hash
-  it, chmod 0440, and rename to `<sha256>` only on a clean exit.
+  it, chmod 0440, and rename to `<sha256>` only on exit 0. On any other
+  exit, delete the temp file and render the program's one stderr line
+  through the same closed refusal schema. A refusal can never become a
+  built file.
+- The time limit is the runner's, set by the flight rule's row; a program
+  may also keep its own.
 - No path appears in any `Args`.
 
 ### docx_module
 Owner: docx-module-65.
-- `is_docx_reader` 0.3.0 becomes `docx_text` in the programs folder. Its
+- `is_docx_reader` 0.3.0 becomes `docx_to_text` in the programs folder. Its
   stdin is the file, its args are only `--offset O --max-chars M`, and it
   prints one JSON line: a window (text, start, end, total, release) or a
   refusal as an identifier plus an optional line. Never prose.
-- `is_docx_writer` 0.1.0 (new, packages/writer/) becomes `docx_write`.
-  Markdown comes in on stdin, the `.docx` goes out on stdout, and a refusal
-  is an identifier plus a line.
+- `is_docx_writer` 0.1.0 (new, packages/writer/) becomes
+  `markdown_to_docx`. Markdown comes in on stdin. It exits 0 only with a
+  whole `.docx` on stdout. On a refusal it writes nothing to stdout, prints
+  `{"refused":"<identifier>","line"?:N,"release":…}` on stderr, and exits
+  non-zero.
+- Each program caps its own stdin: the reader at `DocxLimits.inputBytes`,
+  the writer at `PlainDocument.maxMarkdownChars`.
 - `is_docx_tools` 0.2.0: `read_docx` and `write_docx` are program runs with
   no network. 0.1.0's read_docx and write_docx (a fetch with readAs, a PUT
   with a built body) are withdrawn.
-- The release is an output field for the record. The programs folder pins
-  what runs, and infra builds each binary from the tag its release names.
+- The release is the program's own package and version
+  (`{name: "is_docx_reader", version: "0.3.0"}`, `{name: "is_docx_writer",
+  version: "0.1.0"}`), an output field for the record. Each program pins
+  is_docx_module exactly (no caret), so its version fixes all the code that
+  ran. The programs folder pins what runs, and infra builds each binary
+  from `is_docx_reader-v0.3.0` / `is_docx_writer-v0.1.0`.
 
 ### share_point_connector
 Owner: share_point_connector.
@@ -143,9 +158,9 @@ Owner: flight_rules.
   `SavesBodyToFile.largestCap`.
 - A create row may take a `BuiltFile` body up to N bytes. The pinned
   create pattern stays as is.
-- Program rows: `docx_text` with stdin a `FetchedFile` and args only the
-  window flags, and `docx_write` with stdin text up to N bytes and stdout a
-  built file up to M bytes. Whether a row may pass any path argument
+- Program rows: `docx_to_text` with stdin a `FetchedFile` and args only the
+  window flags, and `markdown_to_docx` with stdin text up to N bytes and
+  stdout a built file up to M bytes. Each row sets the run's time limit. Whether a row may pass any path argument
   decides the reach in "Who can read the fetched folder".
 
 ### flight_director → is_flight_director_entries 0.5.0
@@ -157,7 +172,7 @@ Owner: flight_director.
 ### agent_loop → is_agent_loop_entries 0.5.0
 Owner: agent_loop.
 - `tool_calls.dart` `textResult` (the window and the `…` lead) moves from
-  a web fetch's `cutFromBody` to the outcome of a `docx_text` run.
+  a web fetch's `cutFromBody` to the outcome of a `docx_to_text` run.
 - A `SavedFile` outcome renders as hash, size and type, never as bytes.
 - Open for agent_loop: whether the loop renders the reader's JSON line
   itself, or the window becomes a typed run result in
@@ -171,7 +186,7 @@ Owner: infra-57, task 483.
 - The web driver gets ReadWritePaths on fetched/ and ReadOnlyPaths on
   built/, and loses DOCX_READER_SOCKET. program-open@ and
   program-contained@ get ReadWritePaths on built/.
-- `docx_text` and `docx_write` go in the programs folder, built from their
+- `docx_to_text` and `markdown_to_docx` go in the programs folder, built from their
   tags. The is_docx_reader socket units go.
 - A deploy test: no web-driver user is in any suit group or another
   agency's group.
