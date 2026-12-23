@@ -46,7 +46,7 @@ dependency_overrides:
   is_docx_module:
     git:
       url: https://github.com/intersyntactic/docx_module.git
-      ref: e0fc18f
+      ref: e873fae
       path: packages/module
   is_flight_rules:
     git:

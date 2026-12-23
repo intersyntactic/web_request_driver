@@ -205,8 +205,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/module"
-      ref: e0fc18f
-      resolved-ref: e0fc18f50ebf4fcdb4101ab761365b6e62cdb1c7
+      ref: e873fae
+      resolved-ref: e873fae6e1c53e5188e84faff292a69bd0c275f9
       url: "https://github.com/intersyntactic/docx_module.git"
     source: git
     version: "0.5.0"
