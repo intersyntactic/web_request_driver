@@ -39,11 +39,3 @@ dev_dependencies:
   is_trajectory_os_user_vocabulary: ^0.4.0
   lints: ^6.1.0
   test: ^1.33.0
-
-# Until is_docx_module 0.5.0 (docx_module PR 51) is published.
-dependency_overrides:
-  is_docx_module:
-    git:
-      url: https://github.com/intersyntactic/docx_module.git
-      ref: e873fae
-      path: packages/module

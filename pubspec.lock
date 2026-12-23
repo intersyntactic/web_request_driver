@@ -204,11 +204,10 @@ packages:
   is_docx_module:
     dependency: "direct main"
     description:
-      path: "packages/module"
-      ref: e873fae
-      resolved-ref: e873fae6e1c53e5188e84faff292a69bd0c275f9
-      url: "https://github.com/intersyntactic/docx_module.git"
-    source: git
+      name: is_docx_module
+      sha256: "101eaa0992aa51ffd98c6b67359d1b08c66f45d655f85a3704b0b16a9dee46d3"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.5.0"
   is_driver_unit_take_loop:
     dependency: "direct main"
