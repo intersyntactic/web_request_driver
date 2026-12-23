@@ -60,7 +60,7 @@ void main() {
 
   DocxReaderOverSocket client({Duration? timeLimit}) => DocxReaderOverSocket(
     socket,
-    listener: me,
+    owner: me,
     timeLimit: timeLimit ?? DocxReaderOverSocket.defaultTimeLimit,
   );
 
@@ -156,7 +156,7 @@ void main() {
   test('no reader listening is no window', () async {
     expect(
       whyNot(await client().read(request, document)),
-      'the reader is not listening',
+      "the reader's socket is not a socket",
     );
   });
 
@@ -176,7 +176,8 @@ void main() {
     final someoneElse = UserId.parse(myUid + 1)!;
     final read = await DocxReaderOverSocket(
       socket,
-      listener: someoneElse,
+      owner: someoneElse,
+      folderOwner: (_) async => someoneElse.number,
     ).read(request, document);
     expect(whyNot(read), startsWith("the reader's socket: "));
     // The fake reader sees the connection close with nothing on it.
@@ -190,8 +191,46 @@ void main() {
     await Process.run('chmod', ['0777', socket.parent.path]);
     expect(
       whyNot(await client().read(request, document)),
-      "the reader's socket folder can be written by others",
+      "the reader's socket folder is not uid $myUid's alone",
     );
     expect(received, isEmpty);
+  });
+
+  test('a socket folder someone else owns is not connected to', () async {
+    await fakeReader((_) => line({'refused': 'timedOut'}));
+    final read = await DocxReaderOverSocket(
+      socket,
+      owner: me,
+      folderOwner: (_) async => myUid + 1,
+    ).read(request, document);
+    expect(
+      whyNot(read),
+      "the reader's socket folder is not uid $myUid's alone",
+    );
+    expect(received, isEmpty);
+  });
+
+  test('a link in place of the socket is not followed', () async {
+    final elsewhere = await freshSocket();
+    final server = await ServerSocket.bind(
+      InternetAddress(elsewhere.path, type: InternetAddressType.unix),
+      0,
+    );
+    addTearDown(server.close);
+    var connected = false;
+    server.listen((connection) {
+      connected = true;
+      connection.destroy();
+    });
+    await Link(socket.path).create(elsewhere.path);
+    expect(
+      whyNot(await client().read(request, document)),
+      "the reader's socket is not a socket",
+    );
+    expect(connected, isFalse);
+  });
+
+  test("the folder's owner is read from ls", () async {
+    expect(await folderOwnerByLs(socket.parent), myUid);
   });
 }

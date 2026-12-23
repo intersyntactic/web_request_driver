@@ -36,6 +36,24 @@ typedef ReadsWordDocumentText = Future<WordTextRead> Function(
   Uint8List document,
 );
 
+/// The uid that owns [folder] itself, not what it links to; null when it
+/// can't be read.
+typedef ReadsFolderOwner = Future<int?> Function(Directory folder);
+
+/// [ReadsFolderOwner] by `ls -nd`, whose third field is the numeric owner
+/// on Linux and macOS alike; `dart:io`'s [FileStat] has no owner.
+Future<int?> folderOwnerByLs(Directory folder) async {
+  final ProcessResult r;
+  try {
+    r = await Process.run('ls', ['-nd', '--', folder.path]);
+  } on ProcessException {
+    return null;
+  }
+  if (r.exitCode != 0) return null;
+  final fields = '${r.stdout}'.trim().split(RegExp(r'\s+'));
+  return fields.length > 2 ? int.tryParse(fields[2]) : null;
+}
+
 /// The docx reader's client, over the reader's Unix socket at [socket].
 ///
 /// The reader parses a stranger's zip, so it runs as its own user with no
@@ -46,25 +64,30 @@ typedef ReadsWordDocumentText = Future<WordTextRead> Function(
 /// Who is listening is checked before a byte is sent. systemd listens for
 /// the reader (one process per connection), so the kernel names root as
 /// the listener, never the reader's user. What proves it is root's is the
-/// socket's folder: no one but its owner can write in it, so no one else
-/// could have put a listener there, and the listener the kernel names is
-/// [listener].
+/// socket's folder: owned by root and writable by no one else, so no one
+/// else could have put a listener or a link there; the socket is a socket,
+/// not a link; and the listener the kernel names is root.
 final class DocxReaderOverSocket {
-  /// A client of the reader on [socket], whose listener must be
-  /// [listener] (root unless a test says otherwise), giving up after
-  /// [timeLimit] in all.
+  /// A client of the reader on [socket], whose folder's owner and
+  /// listener must both be [owner] (root unless a test says otherwise),
+  /// giving up after [timeLimit] in all. [_folderOwner] reads the folder's
+  /// owner, by `ls` unless a test says otherwise.
   DocxReaderOverSocket(
     this.socket, {
-    UserId? listener,
+    UserId? owner,
     SocketUserReader? socketUserReader,
+    this._folderOwner = folderOwnerByLs,
     this.timeLimit = defaultTimeLimit,
-  }) : _listenerCheck = SocketUserCheck.only(
-         listener ?? _root,
+  }) : _owner = owner ?? _root,
+       _listenerCheck = SocketUserCheck.only(
+         owner ?? _root,
          reader: socketUserReader,
        );
 
   final File socket;
+  final UserId _owner;
   final SocketUserCheck _listenerCheck;
+  final ReadsFolderOwner _folderOwner;
 
   /// Longer than the reader's own limit, so a slow read is answered by the
   /// reader's `timedOut` before this one fires.
@@ -85,21 +108,27 @@ final class DocxReaderOverSocket {
   Future<WordTextRead> read(DocxReadRequest request, Uint8List document) async {
     final folder = await socket.parent.stat();
     if (folder.type != FileSystemEntityType.directory ||
-        folder.mode & _writableByOthers != 0) {
-      return const WordTextNotRead(
-        "the reader's socket folder can be written by others",
+        folder.mode & _writableByOthers != 0 ||
+        await _folderOwner(socket.parent) != _owner.number) {
+      return WordTextNotRead(
+        "the reader's socket folder is not uid ${_owner.number}'s alone",
       );
+    }
+    if (await FileSystemEntity.type(socket.path, followLinks: false) !=
+        FileSystemEntityType.unixDomainSock) {
+      return const WordTextNotRead("the reader's socket is not a socket");
     }
     final Socket connection;
     try {
+      // The limit goes to connect itself, which cancels the attempt, so a
+      // connection that opens late is never left open.
       connection = await Socket.connect(
         InternetAddress(socket.path, type: InternetAddressType.unix),
         0,
-      ).timeout(timeLimit);
+        timeout: timeLimit,
+      );
     } on SocketException {
-      return const WordTextNotRead('the reader is not listening');
-    } on TimeoutException {
-      return const WordTextNotRead('the reader did not accept in time');
+      return const WordTextNotRead('the reader could not be connected to');
     }
     try {
       return await _exchange(connection, request, document).timeout(timeLimit);

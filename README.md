@@ -145,8 +145,9 @@ all), decoded as strict UTF-8 and checked against the request
 Before a byte is sent the driver checks who listens. systemd listens for
 the reader, so the kernel names root, never the reader's user; what proves
 the listener is root's is the socket's folder, which only its owner may
-write. So the folder must be writable by its owner alone, and the
-listener must be root.
+write. So the folder must be root's and writable by no one else (its
+owner read with `ls -nd`, since `dart:io` gives no owner), the socket must
+be a socket and not a link, and the listener must be root.
 
 - The service reads the reader's socket from `DOCX_READER_SOCKET`, an
   absolute path. Unset, a grant to read is refused before anything is
