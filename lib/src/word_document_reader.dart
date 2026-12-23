@@ -54,6 +54,16 @@ Future<int?> folderOwnerByLs(Directory folder) async {
   return fields.length > 2 ? int.tryParse(fields[2]) : null;
 }
 
+/// Whether [path] is where a docx reader's unit puts its socket:
+/// `/run/is-<agency>-docx-reader/reader.sock`. Every folder above the
+/// socket's is then root's by construction, so no one else can move a
+/// folder of their own into its place; the client checks the last one.
+bool isDocxReaderSocketPath(String path) => _readerSocketPath.hasMatch(path);
+
+final _readerSocketPath = RegExp(
+  r'^/run/is-[a-z0-9]+(-[a-z0-9]+)*-docx-reader/reader\.sock$',
+);
+
 /// The docx reader's client, over the reader's Unix socket at [socket].
 ///
 /// The reader parses a stranger's zip, so it runs as its own user with no

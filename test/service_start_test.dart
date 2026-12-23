@@ -43,6 +43,10 @@ void main() {
         expect('${result.stderr}', contains(why));
       });
 
+  refuses('with DOCX_READER_SOCKET anywhere but the unit\'s path under /run', {
+    'DOCX_READER_SOCKET': '/tmp/is-enspyr-docx-reader/reader.sock',
+  }, 'is not /run/is-<agency>-docx-reader/reader.sock');
+
   group('with DRIVER_NAME set, it will not start', () {
     refuses('empty', {
       'DRIVER_NAME': '',

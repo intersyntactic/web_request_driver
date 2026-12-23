@@ -230,6 +230,29 @@ void main() {
     expect(connected, isFalse);
   });
 
+  test('only the unit\'s path under /run is a reader socket path', () {
+    for (final path in [
+      '/run/is-enspyr-docx-reader/reader.sock',
+      '/run/is-hart-docx-reader/reader.sock',
+      '/run/is-two-part-docx-reader/reader.sock',
+    ]) {
+      expect(isDocxReaderSocketPath(path), isTrue, reason: path);
+    }
+    for (final path in [
+      '/tmp/is-enspyr-docx-reader/reader.sock',
+      '/run/is-enspyr-docx-reader/other.sock',
+      '/run/is--docx-reader/reader.sock',
+      '/run/is-Enspyr-docx-reader/reader.sock',
+      '/run/is-enspyr-docx-reader/../x/reader.sock',
+      '/run/is-enspyr-docx-reader/sub/reader.sock',
+      '/run/is-enspyr-docx-reader/reader.sock/',
+      'run/is-enspyr-docx-reader/reader.sock',
+      '/run/is-enspyr-docx-reader/reader.sock\n',
+    ]) {
+      expect(isDocxReaderSocketPath(path), isFalse, reason: path);
+    }
+  });
+
   test("the folder's owner is read from ls", () async {
     expect(await folderOwnerByLs(socket.parent), myUid);
   });

@@ -28,10 +28,10 @@
 /// socket; set but empty or not the web driver's name, it exits.
 ///
 /// Either way, systemd sets `CREDENTIALS_DIRECTORY` from `LoadCredential=`.
-/// `DOCX_READER_SOCKET`, when set, is the docx reader's socket, an absolute
-/// path in a folder only root can write: a grant to read a Word document's
-/// text is carried out through it, and refused before anything is sent
-/// when it is unset.
+/// `DOCX_READER_SOCKET`, when set, is the docx reader's socket,
+/// `/run/is-<agency>-docx-reader/reader.sock` and nowhere else: a grant to
+/// read a Word document's text is carried out through it, and refused
+/// before anything is sent when it is unset.
 ///
 /// Exits 78 when it cannot start as configured, or when the logbook refuses
 /// its serving entry or its subscription, which a restart would not change.
@@ -81,8 +81,11 @@ Future<void> main() async {
 ReadsWordDocumentText? _docxReader(Map<String, String> env) {
   final socket = env['DOCX_READER_SOCKET'];
   if (socket == null) return null;
-  if (!socket.startsWith('/')) {
-    _fail('DOCX_READER_SOCKET "$socket" is not an absolute path');
+  if (!isDocxReaderSocketPath(socket)) {
+    _fail(
+      'DOCX_READER_SOCKET "$socket" is not '
+      '/run/is-<agency>-docx-reader/reader.sock',
+    );
   }
   if (WebRequestSender.readerVersion == null) {
     _fail("the linked is_docx_module's version is not a DocxModuleVersion");

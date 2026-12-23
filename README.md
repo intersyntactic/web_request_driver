@@ -149,9 +149,10 @@ write. So the folder must be root's and writable by no one else (its
 owner read with `ls -nd`, since `dart:io` gives no owner), the socket must
 be a socket and not a link, and the listener must be root.
 
-- The service reads the reader's socket from `DOCX_READER_SOCKET`, an
-  absolute path. Unset, a grant to read is refused before anything is
-  sent.
+- The service reads the reader's socket from `DOCX_READER_SOCKET`, which
+  must be `/run/is-<agency>-docx-reader/reader.sock`, so every folder
+  above the socket's is root's by construction; any other path stops the
+  start. Unset, a grant to read is refused before anything is sent.
 - The grant names the reader's version; the driver reads only with its
   own, the version of the is_docx_module it links, and refuses any
   other before anything is sent.
