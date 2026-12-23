@@ -205,10 +205,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_docx_module
-      sha256: "8b488b4fb34a583f059f27064eb6ca827c28ab395b15170df6cdb13afc1b0af1"
+      sha256: "6f868a022b3af4bff961878c8dcf66b28e4baf0c83bac85650bc2ea49f070569"
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.0"
+    version: "0.4.0"
   is_driver_unit_take_loop:
     dependency: "direct main"
     description:

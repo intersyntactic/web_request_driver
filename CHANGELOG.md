@@ -11,7 +11,7 @@
   `readWordText`.
 - Refuses, before anything is sent, a grant to save a file, and a grant
   to read Word text with no reader or naming a reader other than its own.
-- On is_docx_module ^0.3.0, crypto ^3.0.8, is_web_request_vocabulary
+- On is_docx_module ^0.4.0, crypto ^3.0.8, is_web_request_vocabulary
   ^0.13.1 and is_web_address_vocabulary ^0.4.4.
 
 ## 0.20.0
