@@ -51,4 +51,4 @@ dependency_overrides:
   is_flight_rules:
     git:
       url: https://github.com/intersyntactic/flight_rules.git
-      ref: 5fc657dbd2c6b751180b2482c2a152d2445ec09e
+      ref: 98d6cf33

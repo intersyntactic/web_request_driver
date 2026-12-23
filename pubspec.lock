@@ -246,8 +246,8 @@ packages:
     dependency: "direct dev"
     description:
       path: "."
-      ref: "5fc657dbd2c6b751180b2482c2a152d2445ec09e"
-      resolved-ref: "5fc657dbd2c6b751180b2482c2a152d2445ec09e"
+      ref: "98d6cf33"
+      resolved-ref: "98d6cf33e85c9e080b93f0572fc103827422dfce"
       url: "https://github.com/intersyntactic/flight_rules.git"
     source: git
     version: "0.32.2"
