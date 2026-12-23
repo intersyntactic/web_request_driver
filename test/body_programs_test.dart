@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_docx_module/is_docx_module.dart'
-    show docxMediaType, docxToTextProgram, markdownToDocxProgram;
+    show DocxProgram, docxMediaType;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
@@ -31,8 +31,8 @@ Sha256 sha256Of(List<int> bytes) =>
     Sha256.parse(crypto.sha256.convert(bytes).toString())!;
 final documentSha256 = sha256Of(documentBytes);
 
-final docxReader = docxRelease(docxToTextProgram)!;
-final docxBuilder = docxRelease(markdownToDocxProgram)!;
+final docxReader = docxRelease(DocxProgram.docxToText)!;
+final docxBuilder = docxRelease(DocxProgram.markdownToDocx)!;
 final docxType = ContentType.parse(docxMediaType)!;
 
 HttpResult answer(int status, List<int> body, [Uri? location]) =>
@@ -210,6 +210,24 @@ void main() {
       expect(r.textCut!.start, 15);
     });
 
+    for (final (what, shift, text) in [
+      ('starts two past the offset', 2, 'x'),
+      ('starts before the offset', -1, 'x'),
+      ('is longer than asked', 0, 'x' * 51),
+    ]) {
+      test('a window that $what is refused, whatever reader cut it', () async {
+        final out = await (await driver(
+          readers: {
+            docxReader: readerAnswering(text, total: 400, shift: shift),
+          },
+        )).carryOutWebRequest(readGrant(offset: 10));
+        expect(
+          (out as StoppedPartway<WebResponse>).why,
+          contains('answered a window the grant did not ask for'),
+        );
+      });
+    }
+
     test('a window cut from the same body keeps its text', () async {
       final r = successful(
         await (await driver(readers: {docxReader: readerAnswering('more')}))
@@ -245,7 +263,7 @@ void main() {
     test('a grant naming a reader this driver doesn\'t have is refused '
         'before anything is sent', () async {
       final other = ProgramRelease.parse(
-        name: docxToTextProgram,
+        name: DocxProgram.docxToText.releaseName,
         version: '9.9.9',
       )!;
       final out = await (await driver(
@@ -440,7 +458,7 @@ void main() {
     test('a grant naming another release of the builder sends '
         'nothing', () async {
       final other = ProgramRelease.parse(
-        name: markdownToDocxProgram,
+        name: DocxProgram.markdownToDocx.releaseName,
         version: '9.9.9',
       )!;
       final out = await (await driver(builders: {docxBuilder: buildDocx}))

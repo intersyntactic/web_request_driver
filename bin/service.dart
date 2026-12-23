@@ -48,7 +48,7 @@ import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show DriverName;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_docx_module/is_docx_module.dart'
-    show docxModuleVersion, docxToTextProgram, markdownToDocxProgram;
+    show DocxProgram, docxModuleVersion;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show ProgramRelease;
 import 'package:is_web_request_driver/is_web_request_driver.dart';
@@ -90,10 +90,12 @@ typedef BodyPrograms = ({
 });
 
 BodyPrograms _bodyPrograms(Map<String, String> env) {
-  ProgramRelease release(String program) =>
+  ProgramRelease release(DocxProgram program) =>
       docxRelease(program) ??
-      _fail('$program@$docxModuleVersion is not a program release');
-  final builders = {release(markdownToDocxProgram): buildDocx};
+      _fail(
+        '${program.releaseName}@$docxModuleVersion is not a program release',
+      );
+  final builders = {release(DocxProgram.markdownToDocx): buildDocx};
   final socket = env['DOCX_READER_SOCKET'];
   if (socket == null) return (readers: const {}, builders: builders);
   if (!isDocxReaderSocketPath(socket)) {
@@ -104,7 +106,7 @@ BodyPrograms _bodyPrograms(Map<String, String> env) {
   }
   return (
     readers: {
-      release(docxToTextProgram): DocxReaderOverSocket(File(socket)).read,
+      release(DocxProgram.docxToText): DocxReaderOverSocket(File(socket)).read,
     },
     builders: builders,
   );

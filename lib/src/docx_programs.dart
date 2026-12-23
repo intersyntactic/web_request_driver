@@ -12,11 +12,11 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'body_programs.dart';
 
-/// The release of is_docx_module this driver links, as a grant names a
-/// program of it. Null only for a version string that doesn't parse,
+/// [program] at the release of is_docx_module this driver links, as a
+/// grant names it. Null only for a version string that doesn't parse,
 /// which the service refuses to start with.
-ProgramRelease? docxRelease(String program) =>
-    ProgramRelease.parse(name: program, version: docxModuleVersion);
+ProgramRelease? docxRelease(DocxProgram program) =>
+    ProgramRelease.parse(name: program.releaseName, version: docxModuleVersion);
 
 /// is_docx_module's builder of a `.docx` from Markdown, as this driver runs
 /// it: in this process, since what it is given is text a flight rule
@@ -192,13 +192,30 @@ final class DocxReaderOverSocket {
     if (line.indexOf('\n') != line.length - 1) {
       return const TextNotRead('the reader did not answer one line');
     }
-    final DocxReadAnswer decoded;
+    final JsonObject json;
     try {
-      decoded = DocxReadAnswer.fromJson(
-        JsonObject.decodeReplacingNonInterchangeCharacters(line),
-      );
+      json = JsonObject.decodeReplacingNonInterchangeCharacters(line);
     } on FormatException {
       return const TextNotRead('the reader answered no answer');
+    }
+    // A reader built before answers named their release (0.4.0) leaves
+    // this out: a deploy mistake, said plainly rather than as no answer.
+    if (!json.containsKey('reader')) {
+      return const TextNotRead("the reader's answer names no module release");
+    }
+    final DocxReadAnswer decoded;
+    try {
+      decoded = DocxReadAnswer.fromJson(json);
+    } on FormatException {
+      return const TextNotRead('the reader answered no answer');
+    }
+    // The release that cut the window must be the one the grant names,
+    // which is the one this driver links.
+    if (!decoded.cutByThisRelease) {
+      return TextNotRead(
+        'reader ${decoded.reader} answered; '
+        'this driver reads with $docxModuleVersion',
+      );
     }
     return switch (decoded) {
       DocxRefusalAnswer(:final reason) => TextNotRead(

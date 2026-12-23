@@ -17,7 +17,7 @@
   bytes (`SentBody`).
 - Refuses, before anything is sent, a grant to save a file.
 - On is_docx_module ^0.5.0, crypto ^3.0.8, is_web_request_vocabulary
-  ^0.13.2, is_web_address_vocabulary ^0.4.4 and, in development,
+  ^0.13.2, is_web_address_vocabulary ^0.4.5 and, in development,
   is_flight_rules ^0.32.2.
 
 ## 0.20.0

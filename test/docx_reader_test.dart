@@ -56,7 +56,12 @@ void main() {
     });
   }
 
-  List<int> line(Object json) => utf8.encode('${jsonEncode(json)}\n');
+  /// [json] as the reader writes an answer: one line, naming [reader],
+  /// this driver's release unless a test says otherwise.
+  List<int> line(
+    Map<String, Object?> json, {
+    String? reader = docxModuleVersion,
+  }) => utf8.encode('${jsonEncode({...json, 'reader': ?reader})}\n');
 
   DocxReaderOverSocket client({Duration? timeLimit}) => DocxReaderOverSocket(
     socket,
@@ -105,6 +110,22 @@ void main() {
       'an empty body is no Word document',
     );
     expect(received, isEmpty);
+  });
+
+  test('an answer cut by another release is refused', () async {
+    await fakeReader((_) => line({'refused': 'timedOut'}, reader: '0.4.9'));
+    expect(
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
+      'reader 0.4.9 answered; this driver reads with $docxModuleVersion',
+    );
+  });
+
+  test('an answer naming no release says so', () async {
+    await fakeReader((_) => line({'refused': 'timedOut'}, reader: null));
+    expect(
+      whyNot(await client().read(document, offset: 0, maxChars: 10)),
+      "the reader's answer names no module release",
+    );
   });
 
   test('a refusal is its reason alone', () async {

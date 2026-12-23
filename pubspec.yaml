@@ -26,7 +26,7 @@ dependencies:
   is_node_vocabulary: ^0.1.0
   is_outcome_vocabulary: ^0.5.0
   is_unix_socket_user_check: ^0.5.0
-  is_web_address_vocabulary: ^0.4.4
+  is_web_address_vocabulary: ^0.4.5
   is_web_request_vocabulary: ^0.13.2
 
 dev_dependencies:
@@ -40,18 +40,13 @@ dev_dependencies:
   lints: ^6.1.0
   test: ^1.33.0
 
-# Until is_web_request_vocabulary 0.13.2 (web_request_vocabulary PR 50),
-# is_docx_module 0.5.0 (docx_module PR 51) and is_flight_rules 0.32.2 are
-# published.
+# Until is_docx_module 0.5.0 (docx_module PR 51) and is_flight_rules 0.32.2
+# are published.
 dependency_overrides:
-  is_web_request_vocabulary:
-    git:
-      url: https://github.com/intersyntactic/web_request_vocabulary.git
-      ref: d485d066
   is_docx_module:
     git:
       url: https://github.com/intersyntactic/docx_module.git
-      ref: b23709d
+      ref: e0fc18f
       path: packages/module
   is_flight_rules:
     git:

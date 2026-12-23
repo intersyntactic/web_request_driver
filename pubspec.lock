@@ -205,8 +205,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/module"
-      ref: b23709d
-      resolved-ref: b23709d9cab1230738e8a32613e11ac1ae4a8850
+      ref: e0fc18f
+      resolved-ref: e0fc18f50ebf4fcdb4101ab761365b6e62cdb1c7
       url: "https://github.com/intersyntactic/docx_module.git"
     source: git
     version: "0.5.0"
@@ -366,11 +366,10 @@ packages:
   is_web_request_vocabulary:
     dependency: "direct main"
     description:
-      path: "."
-      ref: d485d066
-      resolved-ref: d485d0662246e5423fc73f9f3b3b4cfbb1c0e44b
-      url: "https://github.com/intersyntactic/web_request_vocabulary.git"
-    source: git
+      name: is_web_request_vocabulary
+      sha256: "5716ef4ad21f3d5d770ab79147839d3110585bf04bc8b4797453b434baa6c9ae"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.13.2"
   lints:
     dependency: "direct dev"

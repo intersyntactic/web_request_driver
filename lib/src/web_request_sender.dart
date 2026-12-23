@@ -396,12 +396,24 @@ final class WebRequestSender implements CarriesOutWebRequests {
       case TextNotRead(:final why):
         return notRead('${window.reader}: $why');
       case TextWindowRead(:final text, :final start, :final total):
+        final chars = text.runes.length;
         final cut = TextCut.of(sha256: sha256, totalChars: total, start: start);
-        if (cut == null) {
-          return notRead('${window.reader} answered a start past the end');
+        // Whatever reader cut it: it starts at the offset, or one past it,
+        // or at the end when the offset is past it, and keeps no more than
+        // was asked, inside the text.
+        final offset = window.offset;
+        final startsRight = offset < total
+            ? start == offset || start == offset + 1
+            : start == total;
+        if (cut == null ||
+            !startsRight ||
+            chars > window.maxChars ||
+            start + chars > total) {
+          return notRead(
+            '${window.reader} answered a window the grant did not ask for',
+          );
         }
         final changed = window.cutFrom != null && window.cutFrom != sha256;
-        final chars = text.runes.length;
         _log(
           '${_logStart(request, redirects)}$status '
           '${changed ? 'a changed body, no text' : 'characters $start to ${start + chars}'} '
