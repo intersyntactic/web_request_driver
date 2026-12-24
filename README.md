@@ -126,67 +126,56 @@ it names a site but never an address's query or anything the site sent: a
 network failure gives its site and what failed (`Connection closed before
 full header was received`), not the address it failed at.
 
-## Programs run on a body
+## Files
 
-A grant can name a program, by name and version (`ProgramRelease`), to
-run on a request's body: a reader that cuts a window of a fetched body's
-text, or a builder that turns a body's source text into the bytes sent.
-The driver runs exactly the release a grant names. Its table of releases
-is fixed at start-up; a grant naming one it doesn't have is refused
-before anything is sent. Today the table holds is_docx_module's two
-programs, at the version the driver links:
+The driver makes web requests and runs no program on a body. Reading a
+fetched document, or building one to send, is a program the program driver
+runs on a file; the web driver only moves the bytes between the web and two
+folders per suit, which infra makes and removes with the suit's programs:
 
-- `is_docx_module.markdown_to_docx`, the builder, always.
-- `is_docx_module.docx_to_text`, the reader, when `DOCX_READER_SOCKET`
-  names its socket.
+- `/run/is-<agency>-fetched/<suit>/`, which this driver writes and the
+  program driver reads.
+- `/run/is-<agency>-built/<suit>/`, which the program driver writes and
+  this driver reads.
 
-### Reading a body's text
+The suit is the one the grant names (`GrantedFileSave.suit`,
+`GrantedFileSend.suit`), which the flight director takes from the
+trajectory's assignment, so one trajectory's request never touches
+another's files. The driver never makes or removes a folder: a missing one
+is a refusal.
 
-A grant to read text (`GrantedRequest.readingText`) fetches the body like
-any GET, then hands its bytes to the reader and keeps only the window of
-text it cuts: `SuccessfulResponse.cutFromBody`, with the bytes' sha256,
-the text's length in characters and where the window starts, which the
-reader may put one past the offset asked for rather than split an escape.
-The bytes are never kept or logged. A window whose `cutFrom` names a
-different sha256 keeps no text: the new sha256 says the body changed. A
-reader that refuses or fails is `StoppedPartway`, the fetch done and its
-body not kept.
+### Saving a fetched body
 
-The docx reader runs in its own process, started by systemd once per
-connection as its own user, with no network and no secrets: a stranger's
-zip is never parsed in the process that holds the accounts. Its answer is
-untrusted: capped at six bytes a character asked for, timed (15 s in
-all), decoded as strict UTF-8 and checked against the request
-(`DocxWindowAnswer.answers`). A window wider than it cuts at once
-(`maxWindowChars`) asks for that many.
+A grant to save a body to a file (`GrantedRequest.savingToFile`) fetches
+like any GET, then writes a 2xx body to `<sha256>` in the suit's fetched
+folder: to a new temporary file first, synced, made 0440, then renamed, so
+a file under a sha256 name is always whole. The response names the file by
+its sha256, size and media type (`savedFile`: `type/subtype` only, never the
+site's parameters), never the bytes or where they are. A body over the
+grant's cap or the driver's own, or one that would take the suit's fetched
+files past 256 MiB, is not saved, and the outcome is `StoppedPartway`: the
+fetch was done. Saves for one suit run one at a time, so concurrent saves
+can't all pass the limit.
 
-Before a byte is sent the driver checks who listens. systemd listens for
-the reader, so the kernel names root, never the reader's user; what proves
-the listener is root's is the socket's folder. So the folder must be
-root's and writable by no one else (its owner read with `ls -nd`, since
-`dart:io` gives no owner), the socket must be a socket and not a link, and
-the listener must be root. `DOCX_READER_SOCKET` must be
-`/run/is-<agency>-docx-reader/reader.sock`, so every folder above the
-socket's is root's by construction; any other path stops the start. The
-socket's group, the agency's web driver alone (mode 0660), is what keeps
-one agency's driver from another agency's reader: the kernel refuses the
-connection.
+### Sending a built file
 
-### Sending a built body
+A request whose body is a `BuiltFile` reads `<sha256>` from the suit's
+built folder under a grant to send it (`GrantedRequest.sendingBuiltFile`).
+The file is read whole, refused when it isn't a plain file, is over the
+grant's cap, or doesn't hash to its name, and only then sent: the bytes
+sent are the bytes checked, never the file read again. Each refusal is
+`NothingRan`, before a byte leaves.
 
-A grant to send a built body (`GrantedRequest.sendingBuiltBody`) has the
-driver build the bytes from the body's text with the builder it names, and
-send those, as the grant's media type, never the text itself. Every
-response to it, a refusal or a redirect too, carries `builtBody`: the
-bytes' sha256, size and builder. Text the builder refuses, or a builder
-the driver doesn't have, sends nothing (`NothingRan`). A builder's
-release builds the same bytes from the same text, so the logged request
-still names them when a send stops partway. The docx builder runs in this
-process: what it is given is text a flight rule allowed, not a stranger's
-file, and it refuses past its own limits on source and output.
+### Known limit
 
-A grant to save a body to a file (`GrantedRequest.savingToFile`) is
-refused before anything is sent: this driver saves no files.
+`dart:io` can't open a file without following a link, so a built file is
+checked to be a plain file and then opened by its path. A link swapped in
+between the two would be followed. Only the program driver's user can
+write the built folder, so this needs that user compromised, the race won,
+and a sha256 the flight director allows as the trajectory's built file;
+then another suit's fetched file could be sent, or a FIFO could hang the
+request. The fix, an open that refuses a link, is planned for a later
+patch.
 
 ## Accounts
 
