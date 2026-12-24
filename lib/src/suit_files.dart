@@ -1,24 +1,10 @@
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_folder_held_open/is_folder_held_open.dart';
 import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
     show NumberedSuit;
-
-/// Sets [file]'s mode to read-only for its owner and group (0440); false
-/// when it can't.
-typedef SetsReadOnlyForGroup = Future<bool> Function(File file);
-
-/// [SetsReadOnlyForGroup] by `chmod`, since `dart:io` sets no mode.
-Future<bool> chmodReadOnlyForGroup(File file) async {
-  try {
-    final r = await Process.run('chmod', ['0440', '--', file.path]);
-    return r.exitCode == 0;
-  } on ProcessException {
-    return false;
-  }
-}
 
 /// What came of saving a fetched body.
 sealed class FileSave {
@@ -59,6 +45,47 @@ final class FileNotRead extends FileRead {
   final String why;
 }
 
+/// A suit's two folders, named as their paths spell them.
+enum _SuitFolder { fetched, built }
+
+/// What came of holding a suit's fetched folder open.
+sealed class FetchedFolderHold {
+  const FetchedFolderHold();
+}
+
+/// A suit's fetched folder, held open from before its fetch is sent until
+/// [release]. A save goes into this folder by its open descriptor, never by
+/// its path: once the folder is removed, as it is when the suit stops, a
+/// save fails, even after a new folder is made under the same path for the
+/// suit's next trajectory.
+final class FetchedFolder extends FetchedFolderHold {
+  FetchedFolder._(this.suit, this._held, this._path);
+
+  final NumberedSuit suit;
+  final OpenFolder _held;
+
+  /// Where the folder was when it was opened; read only to count what the
+  /// suit holds.
+  final Directory _path;
+
+  var _released = false;
+
+  /// Closes the folder; a save after this fails. Only the first call
+  /// closes it, since a closed descriptor's number can be another file's.
+  void release() {
+    if (_released) return;
+    _released = true;
+    _held.close();
+  }
+}
+
+/// No folder held, and [why].
+final class FetchedFolderNotHeld extends FetchedFolderHold {
+  const FetchedFolderNotHeld(this.why);
+
+  final String why;
+}
+
 /// A suit's two folders of files: the bodies this driver fetched for the
 /// suit's trajectory, which it writes, and the files the program driver
 /// built for it, which it reads. Under [root], `/run` unless a test says
@@ -66,12 +93,12 @@ final class FileNotRead extends FileRead {
 ///
 /// Infra makes both folders when the suit's programs start and removes
 /// them when they stop, so this never makes or removes one: a missing
-/// folder is a refusal.
+/// folder is a refusal. A suit's folder is opened inside its agency's
+/// without following a link, and a file in it the same way.
 final class SuitFiles {
   SuitFiles({
     this.root = '/run',
     this.mostBytesFetchedPerSuit = defaultMostBytesFetchedPerSuit,
-    this._setReadOnlyForGroup = chmodReadOnlyForGroup,
   });
 
   final String root;
@@ -81,28 +108,52 @@ final class SuitFiles {
 
   static const defaultMostBytesFetchedPerSuit = 256 * 1024 * 1024;
 
-  final SetsReadOnlyForGroup _setReadOnlyForGroup;
+  /// 0440: read-only, for the driver that saved it and the suit's program
+  /// driver.
+  static const _readOnlyForOwnerAndGroup = 0x120;
 
-  static final _random = Random.secure();
+  static final _stagedPrefix = NameInFolder.parse('.saving-')!;
 
   /// Each suit's saves under way, so one save's quota check and write run
   /// before the next one's check: concurrent saves can't all pass a check
   /// that counted none of them.
   final _saving = <NumberedSuit, Future<void>>{};
 
-  Directory fetchedFolder(NumberedSuit suit) =>
-      Directory('$root/is-${suit.agency.name}-fetched/${suit.name}');
+  Directory fetchedFolder(NumberedSuit suit) => Directory(
+    '${_agencyFolder(_SuitFolder.fetched, suit).path}/${suit.name}',
+  );
 
   Directory builtFolder(NumberedSuit suit) =>
-      Directory('$root/is-${suit.agency.name}-built/${suit.name}');
+      Directory('${_agencyFolder(_SuitFolder.built, suit).path}/${suit.name}');
 
-  /// Saves [bytes] in [suit]'s fetched folder, named by their sha256: first
-  /// under a name no one else uses, synced and made 0440, then renamed, so
-  /// a file under a sha256 name is always whole. A file already there
-  /// under that name holds the same bytes, so it is kept.
-  Future<FileSave> saveFetched(NumberedSuit suit, Uint8List bytes) {
+  /// The folder every suit of [suit]'s agency has its [kind] folder in.
+  Directory _agencyFolder(_SuitFolder kind, NumberedSuit suit) =>
+      Directory('$root/is-${suit.agency.name}-${kind.name}');
+
+  /// [suit]'s fetched folder held open, for a fetch about to be sent whose
+  /// body is to be saved there. Whoever holds it releases it.
+  FetchedFolderHold holdFetched(NumberedSuit suit) {
+    try {
+      return FetchedFolder._(
+        suit,
+        _openSuitFolder(_SuitFolder.fetched, suit),
+        fetchedFolder(suit),
+      );
+    } on FileSystemException catch (e) {
+      return FetchedFolderNotHeld(
+        "$suit's fetched folder could not be opened: ${_reason(e)}",
+      );
+    }
+  }
+
+  /// Saves [bytes] in [folder], named by their sha256: first under a name
+  /// no one else uses, synced and made 0440, then renamed, so a file under
+  /// a sha256 name is always whole. A file already there under that name
+  /// holds the same bytes, so it is kept.
+  Future<FileSave> saveFetched(FetchedFolder folder, Uint8List bytes) {
+    final suit = folder.suit;
     final before = _saving[suit] ?? Future<void>.value();
-    final saved = before.then((_) => _save(suit, bytes));
+    final saved = before.then((_) => _save(folder, bytes));
     final done = saved.then<void>((_) {});
     _saving[suit] = done;
     // Forgotten once done, unless a later save has taken its place.
@@ -112,87 +163,85 @@ final class SuitFiles {
     return saved;
   }
 
-  Future<FileSave> _save(NumberedSuit suit, Uint8List bytes) async {
-    final folder = fetchedFolder(suit);
-    if (await FileSystemEntity.type(folder.path, followLinks: false) !=
-        FileSystemEntityType.directory) {
-      return FileNotSaved("$suit's fetched folder is not there");
+  Future<FileSave> _save(FetchedFolder folder, Uint8List bytes) async {
+    if (folder._released) {
+      return const FileNotSaved('the fetched folder was already released');
     }
+    final held = folder._held;
     final id = ObjectId.of(bytes);
-    final named = File('${folder.path}/${id.hex}');
-    if (await FileSystemEntity.type(named.path, followLinks: false) ==
-        FileSystemEntityType.file) {
-      return FileSaved(id, bytes.length);
-    }
-    final int held;
+    final name = _nameOf(id);
+    if (_isPlainFileHere(held, name)) return FileSaved(id, bytes.length);
+    final int heldBytes;
     try {
-      held = await _bytesIn(folder);
+      // By path: once the folder is removed this counts whatever is there
+      // now, and the save below fails anyway.
+      heldBytes = await _bytesIn(folder._path);
     } on FileSystemException catch (e) {
+      return FileNotSaved('could not count what is saved: ${_reason(e)}');
+    }
+    if (heldBytes + bytes.length > mostBytesFetchedPerSuit) {
       return FileNotSaved(
-        'could not count what is saved: ${e.osError?.message ?? e.message}',
+        "${folder.suit}'s fetched files would pass "
+        '$mostBytesFetchedPerSuit bytes',
       );
     }
-    if (held + bytes.length > mostBytesFetchedPerSuit) {
-      return FileNotSaved(
-        "$suit's fetched files would pass $mostBytesFetchedPerSuit bytes",
-      );
-    }
-    final temporary = File(
-      '${folder.path}/.saving-${_random.nextInt(1 << 32).toRadixString(16)}',
-    );
+    final temporary = NameInFolder.staged(_stagedPrefix);
+    OpenFile? out;
     try {
       // Made new, never an existing file or a link's target.
-      await temporary.create(exclusive: true);
-      final out = await temporary.open(mode: FileMode.writeOnly);
-      try {
-        await out.writeFrom(bytes);
-        await out.flush();
-      } finally {
-        await out.close();
-      }
-      if (!await _setReadOnlyForGroup(temporary)) {
-        await _remove(temporary);
-        return const FileNotSaved('could not make the file read-only');
-      }
-      await temporary.rename(named.path);
+      out = held.createFileHere(temporary, _readOnlyForOwnerAndGroup);
+      out.writeAll(bytes);
+      // The mode given at creation passes through the umask; this sets it.
+      out.setMode(_readOnlyForOwnerAndGroup);
+      out.close();
+      out = null;
+      held.renameHere(temporary, name);
       return FileSaved(id, bytes.length);
     } on FileSystemException catch (e) {
-      await _remove(temporary);
-      return FileNotSaved('could not save: ${e.osError?.message ?? e.message}');
+      out?.close();
+      _removeHere(held, temporary);
+      return FileNotSaved(
+        e is PathNotFoundException
+            ? "${folder.suit}'s fetched folder was removed during the fetch"
+            : 'could not save: ${_reason(e)}',
+      );
     }
   }
 
   /// [suit]'s built file [id], read whole and at most [mostBytes] long,
-  /// and only when its bytes hash to [id]. A link, a folder or anything
-  /// else that isn't a plain file is refused, as is a missing folder.
+  /// and only when its bytes hash to [id]. A link or a folder under that
+  /// name is refused, as is a missing folder.
   Future<FileRead> readBuilt(
     NumberedSuit suit,
     ObjectId id, {
     required int mostBytes,
   }) async {
-    final folder = builtFolder(suit);
-    if (await FileSystemEntity.type(folder.path, followLinks: false) !=
-        FileSystemEntityType.directory) {
-      return FileNotRead("$suit's built folder is not there");
-    }
-    final file = File('${folder.path}/${id.hex}');
-    if (await FileSystemEntity.type(file.path, followLinks: false) !=
-        FileSystemEntityType.file) {
-      return FileNotRead('no built file ${id.hex}');
+    final OpenFolder folder;
+    try {
+      folder = _openSuitFolder(_SuitFolder.built, suit);
+    } on FileSystemException catch (e) {
+      return FileNotRead(
+        "$suit's built folder could not be opened: ${_reason(e)}",
+      );
     }
     final Uint8List bytes;
     try {
-      final input = await file.open();
+      // Never through a link, and a named pipe opens without waiting. A
+      // folder fails to read; anything else gives only bytes that must
+      // still hash to the name.
+      final file = folder.fileHere(_nameOf(id), forWriting: false);
       try {
         // One byte past the limit tells a file over it from one at it.
-        bytes = await input.read(mostBytes + 1);
+        bytes = file.readUpTo(mostBytes + 1);
       } finally {
-        await input.close();
+        file.close();
       }
+    } on PathNotFoundException {
+      return FileNotRead('no built file ${id.hex}');
     } on FileSystemException catch (e) {
-      return FileNotRead(
-        'could not read ${id.hex}: ${e.osError?.message ?? e.message}',
-      );
+      return FileNotRead('could not read ${id.hex}: ${_reason(e)}');
+    } finally {
+      folder.close();
     }
     if (bytes.length > mostBytes) {
       return FileNotRead('built file ${id.hex} is over $mostBytes bytes');
@@ -203,6 +252,38 @@ final class SuitFiles {
     return FileReadChecked(bytes);
   }
 
+  /// [suit]'s [kind] folder, opened inside its agency's without following
+  /// a link.
+  OpenFolder _openSuitFolder(_SuitFolder kind, NumberedSuit suit) {
+    final name = NameInFolder.parse(suit.name);
+    if (name == null) {
+      throw FileSystemException('not a folder name', suit.name);
+    }
+    final agency = OpenFolder.at(_agencyFolder(kind, suit));
+    try {
+      return agency.folderHere(name);
+    } finally {
+      agency.close();
+    }
+  }
+
+  /// A sha256 in hex is always one name in a folder.
+  static NameInFolder _nameOf(ObjectId id) => NameInFolder.parse(id.hex)!;
+
+  static bool _isPlainFileHere(OpenFolder folder, NameInFolder name) {
+    try {
+      final file = folder.fileHere(name, forWriting: false);
+      try {
+        return file.stat().kind == OpenedKind.regularFile;
+      } finally {
+        file.close();
+      }
+    } on FileSystemException {
+      // Nothing there, or a link or something else a save replaces.
+      return false;
+    }
+  }
+
   static Future<int> _bytesIn(Directory folder) async {
     var total = 0;
     await for (final entry in folder.list(followLinks: false)) {
@@ -211,11 +292,14 @@ final class SuitFiles {
     return total;
   }
 
-  static Future<void> _remove(File file) async {
+  static void _removeHere(OpenFolder folder, NameInFolder name) {
     try {
-      await file.delete();
+      folder.removeFileHere(name);
     } on FileSystemException {
-      // Already gone, or the folder went with the trajectory.
+      // Never made, or the folder went with the trajectory.
     }
   }
+
+  static String _reason(FileSystemException e) =>
+      e.osError?.message ?? e.message;
 }

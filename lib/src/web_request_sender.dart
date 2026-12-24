@@ -76,21 +76,42 @@ final class WebRequestSender implements CarriesOutWebRequests {
   /// [_carryOut], or for an error it did not foresee, a stop whose effect
   /// is unknown. Only the error's type is logged: its message can hold a
   /// header's value, the account's among them.
+  ///
+  /// A body to be saved has its suit's fetched folder held open before
+  /// anything is sent, so a folder removed and made again for the suit's
+  /// next trajectory meanwhile never receives it.
   Future<Outcome<WebResponse>> _carryOutAnswering(
     GrantedRequest granted,
   ) async {
+    final _Saves? saves;
+    switch (granted.savesToFile) {
+      case null:
+        saves = null;
+      case final grant:
+        switch (_files.holdFetched(grant.suit)) {
+          case FetchedFolderNotHeld(:final why):
+            return NothingRan(why);
+          case final FetchedFolder folder:
+            saves = (grant: grant, folder: folder);
+        }
+    }
     try {
-      return await _carryOut(granted);
+      return await _carryOut(granted, saves);
     } on Object catch (e, stack) {
       _log('failed carrying out a request: ${e.runtimeType}\n$stack');
       return StoppedPartway(
         why: 'the driver failed: ${e.runtimeType}',
         done: null,
       );
+    } finally {
+      saves?.folder.release();
     }
   }
 
-  Future<Outcome<WebResponse>> _carryOut(GrantedRequest granted) async {
+  Future<Outcome<WebResponse>> _carryOut(
+    GrantedRequest granted,
+    _Saves? saves,
+  ) async {
     final request = granted.proposed;
     final SentBody? body;
     switch (request.body) {
@@ -117,12 +138,11 @@ final class WebRequestSender implements CarriesOutWebRequests {
             body = (bytes: bytes, contentType: contentType);
         }
     }
-    final saves = granted.savesToFile;
     // A body saved to a file stops at the grant's limit, or this driver's
     // own when that is smaller.
     final maxBytes = saves == null
         ? maxBodyBytes
-        : min(maxBodyBytes, saves.consent.mostBytes);
+        : min(maxBodyBytes, saves.grant.consent.mostBytes);
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
     final account = request.account;
@@ -363,12 +383,12 @@ final class WebRequestSender implements CarriesOutWebRequests {
   }
 
   /// A 2xx from [at] under a grant to save its body: the body saved in
-  /// [saves]'s suit's fetched folder, answered by its sha256, size and
+  /// the fetched folder [saves] holds, answered by its sha256, size and
   /// content type, never the bytes or where they are. The fetch was done,
   /// so a body not saved stops partway.
   Future<Outcome<WebResponse>> _savedToFile(
     ProposedRequest request,
-    GrantedFileSave saves,
+    _Saves saves,
     Origin at,
     SuccessfulStatus status,
     Uint8List? bytes,
@@ -385,10 +405,10 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
     if (bytes == null) {
       return notSaved(
-        'body over ${min(maxBodyBytes, saves.consent.mostBytes)} bytes',
+        'body over ${min(maxBodyBytes, saves.grant.consent.mostBytes)} bytes',
       );
     }
-    switch (await _files.saveFetched(saves.suit, bytes)) {
+    switch (await _files.saveFetched(saves.folder, bytes)) {
       case FileNotSaved(:final why):
         return notSaved(why);
       case FileSaved(:final id, :final sizeInBytes):
@@ -402,7 +422,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
         }
         _log(
           '${_logStart(request, redirects)}$status saved $sizeInBytes bytes '
-          'for ${saves.suit}',
+          'for ${saves.folder.suit}',
         );
         return Ran(
           SuccessfulResponse.savedToFile(status, saved, redirects: redirects),
@@ -662,3 +682,6 @@ void Function(String line) neverThrowing(void Function(String line) log) =>
         // Dropped: a log that can't be written has nowhere to say so.
       }
     };
+
+/// A grant to save a body, and its suit's fetched folder, held open.
+typedef _Saves = ({GrantedFileSave grant, FetchedFolder folder});

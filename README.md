@@ -146,8 +146,9 @@ is a refusal.
 
 ### Saving a fetched body
 
-A grant to save a body to a file (`GrantedRequest.savingToFile`) fetches
-like any GET, then writes a 2xx body to `<sha256>` in the suit's fetched
+A grant to save a body to a file (`GrantedRequest.savingToFile`) holds the
+suit's fetched folder open before anything is sent, fetches like any GET,
+then writes a 2xx body to `<sha256>` in the suit's fetched
 folder: to a new temporary file first, synced, made 0440, then renamed, so
 a file under a sha256 name is always whole. The response names the file by
 its sha256, size and media type (`savedFile`: `type/subtype` only, never the
@@ -155,27 +156,21 @@ site's parameters), never the bytes or where they are. A body over the
 grant's cap or the driver's own, or one that would take the suit's fetched
 files past 256 MiB, is not saved, and the outcome is `StoppedPartway`: the
 fetch was done. Saves for one suit run one at a time, so concurrent saves
-can't all pass the limit.
+can't all pass the limit. The file is written into the folder held open,
+never by its path: when the suit stops mid-fetch and a new folder is made
+under the same path for its next trajectory, the save fails
+(`StoppedPartway`) and the new folder stays empty. A folder missing or a
+link before the fetch is `NothingRan`, with nothing sent.
 
 ### Sending a built file
 
 A request whose body is a `BuiltFile` reads `<sha256>` from the suit's
 built folder under a grant to send it (`GrantedRequest.sendingBuiltFile`).
-The file is read whole, refused when it isn't a plain file, is over the
-grant's cap, or doesn't hash to its name, and only then sent: the bytes
+The file is opened inside the folder without following a link, then read
+whole, and refused when it is a link or a folder, is over the grant's cap,
+or doesn't hash to its name, and only then sent: the bytes
 sent are the bytes checked, never the file read again. Each refusal is
 `NothingRan`, before a byte leaves.
-
-### Known limit
-
-`dart:io` can't open a file without following a link, so a built file is
-checked to be a plain file and then opened by its path. A link swapped in
-between the two would be followed. Only the program driver's user can
-write the built folder, so this needs that user compromised, the race won,
-and a sha256 the flight director allows as the trajectory's built file;
-then another suit's fetched file could be sent, or a FIFO could hang the
-request. The fix, an open that refuses a link, is planned for a later
-patch.
 
 ## Accounts
 

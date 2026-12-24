@@ -11,18 +11,26 @@ void main() {
   final suit = NumberedSuit.of(Agency.parse('ens')!, 2)!;
   final other = NumberedSuit.of(Agency.parse('ens')!, 3)!;
   late Directory root;
-  late List<String> madeReadOnly;
-
-  SuitFiles files({bool chmodWorks = true, int mostBytes = 1024}) => SuitFiles(
-    root: root.path,
-    mostBytesFetchedPerSuit: mostBytes,
-    setReadOnlyForGroup: (file) async {
-      madeReadOnly.add(file.path);
-      return chmodWorks;
-    },
-  );
 
   Uint8List bytes(String s) => utf8.encode(s);
+
+  SuitFiles files({int mostBytes = 1024}) =>
+      SuitFiles(root: root.path, mostBytesFetchedPerSuit: mostBytes);
+
+  FetchedFolder hold(SuitFiles store) => switch (store.holdFetched(suit)) {
+    final FetchedFolder held => held,
+    FetchedFolderNotHeld(:final why) => fail(why),
+  };
+
+  /// [content] saved through a hold taken and released around it.
+  Future<FileSave> save(String content, {SuitFiles? store}) async {
+    final held = hold(store ?? files());
+    try {
+      return await (store ?? files()).saveFetched(held, bytes(content));
+    } finally {
+      held.release();
+    }
+  }
 
   List<String> namesIn(Directory d) => [
     for (final e in d.listSync())
@@ -31,7 +39,6 @@ void main() {
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('suit_files_');
-    madeReadOnly = [];
   });
   tearDown(() => root.deleteSync(recursive: true));
 
@@ -48,65 +55,74 @@ void main() {
 
     test('names the file by its sha256, made read-only, with no temporary '
         'left', () async {
-      final body = bytes('a document');
-      final saved = await files().saveFetched(suit, body);
-      final id = ObjectId.of(body);
+      final saved = await save('a document');
+      final id = ObjectId.of(bytes('a document'));
       expect(saved, isA<FileSaved>());
       expect((saved as FileSaved).id, id);
-      expect(saved.sizeInBytes, body.length);
+      expect(saved.sizeInBytes, bytes('a document').length);
       expect(namesIn(fetched), [id.hex]);
-      expect(File('${fetched.path}/${id.hex}').readAsBytesSync(), body);
-      expect(madeReadOnly, hasLength(1));
+      final file = File('${fetched.path}/${id.hex}');
+      expect(file.readAsBytesSync(), bytes('a document'));
+      expect(file.statSync().mode & 0x1FF, 0x120);
     });
 
     test('keeps a file already saved under the same name', () async {
-      final body = bytes('twice');
-      await files().saveFetched(suit, body);
-      final again = await files().saveFetched(suit, body);
-      expect(again, isA<FileSaved>());
-      expect(namesIn(fetched), [ObjectId.of(body).hex]);
+      await save('twice');
+      expect(await save('twice'), isA<FileSaved>());
+      expect(namesIn(fetched), [ObjectId.of(bytes('twice')).hex]);
     });
 
-    test('refuses when the folder is not there, and makes none', () async {
+    test('holds nothing when the folder is not there, and makes none', () {
       fetched.deleteSync();
-      final saved = await files().saveFetched(suit, bytes('x'));
-      expect(saved, isA<FileNotSaved>());
+      expect(files().holdFetched(suit), isA<FetchedFolderNotHeld>());
       expect(fetched.existsSync(), isFalse);
     });
 
-    test('refuses a folder that is a link', () async {
+    test('holds nothing when the folder is a link', () {
       final elsewhere = Directory('${root.path}/elsewhere')..createSync();
       fetched.deleteSync();
       Link(fetched.path).createSync(elsewhere.path);
-      expect(await files().saveFetched(suit, bytes('x')), isA<FileNotSaved>());
+      expect(files().holdFetched(suit), isA<FetchedFolderNotHeld>());
       expect(elsewhere.listSync(), isEmpty);
+    });
+
+    test('saves nothing into a folder made again under the same path while '
+        'held', () async {
+      final store = files();
+      final held = hold(store);
+      fetched
+        ..deleteSync()
+        ..createSync();
+      final saved = await store.saveFetched(held, bytes('the last one\'s'));
+      held.release();
+      expect(saved, isA<FileNotSaved>());
+      expect(namesIn(fetched), isEmpty);
+    });
+
+    test('saves nothing once released', () async {
+      final store = files();
+      final held = hold(store)..release();
+      expect(await store.saveFetched(held, bytes('x')), isA<FileNotSaved>());
+      expect(namesIn(fetched), isEmpty);
     });
 
     test('refuses past the suit\'s limit, leaving what was there', () async {
       final store = files(mostBytes: 10);
-      expect(await store.saveFetched(suit, bytes('123456')), isA<FileSaved>());
-      expect(
-        await store.saveFetched(suit, bytes('abcdef')),
-        isA<FileNotSaved>(),
-      );
+      expect(await save('123456', store: store), isA<FileSaved>());
+      expect(await save('abcdef', store: store), isA<FileNotSaved>());
       expect(namesIn(fetched), [ObjectId.of(bytes('123456')).hex]);
     });
 
     test('concurrent saves for one suit stay within its limit', () async {
       final store = files(mostBytes: 10);
+      final held = hold(store);
       final saves = await Future.wait([
         for (final s in ['aaaaaa', 'bbbbbb', 'cccccc'])
-          store.saveFetched(suit, bytes(s)),
+          store.saveFetched(held, bytes(s)),
       ]);
+      held.release();
       expect(saves.whereType<FileSaved>(), hasLength(1));
       expect(namesIn(fetched), hasLength(1));
-    });
-
-    test('leaves nothing when the mode can\'t be set', () async {
-      final saved = await files(chmodWorks: false)
-          .saveFetched(suit, bytes('x'));
-      expect(saved, isA<FileNotSaved>());
-      expect(namesIn(fetched), isEmpty);
     });
   });
 
@@ -160,6 +176,15 @@ void main() {
       final id = ObjectId.of(b);
       final target = File('${root.path}/target')..writeAsBytesSync(b);
       Link('${built.path}/${id.hex}').createSync(target.path);
+      expect(
+        await files().readBuilt(suit, id, mostBytes: 100),
+        isA<FileNotRead>(),
+      );
+    });
+
+    test('refuses a folder under the file\'s name', () async {
+      final id = ObjectId.of(bytes('a folder'));
+      Directory('${built.path}/${id.hex}').createSync();
       expect(
         await files().readBuilt(suit, id, mostBytes: 100),
         isA<FileNotRead>(),
