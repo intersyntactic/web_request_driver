@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.22.1
+
+- A body to be saved has its suit's fetched folder held open from before
+  the request is sent, and is written and renamed inside that open folder.
+  A folder removed and made again under the same path mid-fetch, as when
+  the suit stops and starts for its next trajectory, gets nothing: the
+  save stops partway. A folder missing or a link before the fetch is now
+  `NothingRan`, with nothing sent, where before the fetch ran.
+- A built file is opened inside its folder without following a link, so a
+  link swapped in after a check is never followed; the README's known
+  limit is gone.
+- The saved file is made 0440 on its open descriptor, not by running
+  `chmod`; `SuitFiles` no longer takes `setReadOnlyForGroup`.
+- `SuitFiles.holdFetched` and `FetchedFolder`; `saveFetched` takes a
+  `FetchedFolder`.
+- On is_folder_held_open ^0.1.0.
+
 ## 0.22.0
 
 - Saves a fetched body to a file: under a grant's `savesToFile`, a 2xx

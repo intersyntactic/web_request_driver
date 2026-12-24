@@ -160,10 +160,7 @@ void main() {
 
     setUp(() {
       root = Directory.systemTemp.createTempSync('web_files_');
-      files = SuitFiles(
-        root: root.path,
-        setReadOnlyForGroup: (_) async => true,
-      );
+      files = SuitFiles(root: root.path);
       files.fetchedFolder(suit).createSync(recursive: true);
       files.builtFolder(suit).createSync(recursive: true);
       sent = [];
@@ -172,22 +169,27 @@ void main() {
 
     /// A driver whose site answers every request with [status] and
     /// [body], or no body past the call's limit, as the real call does.
-    Future<CarriesOutWebRequests> answering(int status, String body) =>
-        startDriver(
-          {},
-          files: files,
-          sentBytes: sent.add,
-          http: (method, url, headers, _, maxBytes) async {
-            calls.add((method: method, url: url, headers: headers));
-            final bytes = utf8.encode(body);
-            return (
-              status: status,
-              body: bytes.length > maxBytes ? null : bytes,
-              location: null,
-              contentType: ContentType.parse('application/pdf'),
-            );
-          },
+    /// [whileAnswering] runs after the request is sent, before its answer.
+    Future<CarriesOutWebRequests> answering(
+      int status,
+      String body, {
+      void Function()? whileAnswering,
+    }) => startDriver(
+      {},
+      files: files,
+      sentBytes: sent.add,
+      http: (method, url, headers, _, maxBytes) async {
+        calls.add((method: method, url: url, headers: headers));
+        whileAnswering?.call();
+        final bytes = utf8.encode(body);
+        return (
+          status: status,
+          body: bytes.length > maxBytes ? null : bytes,
+          location: null,
+          contentType: ContentType.parse('application/pdf'),
         );
+      },
+    );
 
     GrantedRequest toFile({int mostBytes = 1024}) =>
         GrantedRequest.savingToFile(
@@ -249,19 +251,31 @@ void main() {
       expect(fetchedNames(), isEmpty);
     });
 
-    test(
-      'stops, the fetch done, when the suit\'s folder is not there',
-      () async {
-        files.fetchedFolder(suit).deleteSync();
-        final out = await (await answering(
-          200,
-          'x',
-        )).carryOutWebRequest(toFile());
-        expect(out, isA<StoppedPartway<WebResponse>>());
-        expect(calls, hasLength(1));
-        expect(files.fetchedFolder(suit).existsSync(), isFalse);
-      },
-    );
+    test('sends nothing when the suit\'s folder is not there', () async {
+      files.fetchedFolder(suit).deleteSync();
+      final out = await (await answering(
+        200,
+        'x',
+      )).carryOutWebRequest(toFile());
+      expect(out, isA<NothingRan>());
+      expect(calls, isEmpty);
+      expect(files.fetchedFolder(suit).existsSync(), isFalse);
+    });
+
+    test('stops, the fetch done, saving nothing into a folder made again for '
+        'the suit\'s next trajectory while the fetch ran', () async {
+      final fetched = files.fetchedFolder(suit);
+      final out = await (await answering(
+        200,
+        'x',
+        whileAnswering: () => fetched
+          ..deleteSync(recursive: true)
+          ..createSync(),
+      )).carryOutWebRequest(toFile());
+      expect(out, isA<StoppedPartway<WebResponse>>());
+      expect(calls, hasLength(1));
+      expect(fetchedNames(), isEmpty);
+    });
 
     test('sends a built file\'s checked bytes', () async {
       final bytes = utf8.encode('built bytes');
