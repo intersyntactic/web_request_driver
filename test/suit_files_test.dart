@@ -99,6 +99,27 @@ void main() {
       expect(namesIn(fetched), isEmpty);
     });
 
+    test('saves nothing when released while the save waits, even into a '
+        'folder opened since under the same descriptor number', () async {
+      final store = files();
+      final held = hold(store);
+      final saving = store.saveFetched(held, bytes('mid-save'));
+      // Lets the save start and wait on its count of the folder.
+      await Future<void>(() {});
+      held.release();
+      final otherFolder = store.fetchedFolder(other)
+        ..createSync(recursive: true);
+      final reopened = switch (store.holdFetched(other)) {
+        final FetchedFolder f => f,
+        FetchedFolderNotHeld(:final why) => fail(why),
+      };
+      final saved = await saving;
+      reopened.release();
+      expect(saved, isA<FileNotSaved>());
+      expect(namesIn(otherFolder), isEmpty);
+      expect(namesIn(fetched), isEmpty);
+    });
+
     test('saves nothing once released', () async {
       final store = files();
       final held = hold(store)..release();

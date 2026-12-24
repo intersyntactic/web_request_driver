@@ -164,13 +164,6 @@ final class SuitFiles {
   }
 
   Future<FileSave> _save(FetchedFolder folder, Uint8List bytes) async {
-    if (folder._released) {
-      return const FileNotSaved('the fetched folder was already released');
-    }
-    final held = folder._held;
-    final id = ObjectId.of(bytes);
-    final name = _nameOf(id);
-    if (_isPlainFileHere(held, name)) return FileSaved(id, bytes.length);
     final int heldBytes;
     try {
       // By path: once the folder is removed this counts whatever is there
@@ -179,6 +172,16 @@ final class SuitFiles {
     } on FileSystemException catch (e) {
       return FileNotSaved('could not count what is saved: ${_reason(e)}');
     }
+    // Nothing from here on waits, so no release can close the folder, and
+    // let its descriptor's number be reused, between this check and the
+    // rename.
+    if (folder._released) {
+      return const FileNotSaved('the fetched folder was already released');
+    }
+    final held = folder._held;
+    final id = ObjectId.of(bytes);
+    final name = _nameOf(id);
+    if (_isPlainFileHere(held, name)) return FileSaved(id, bytes.length);
     if (heldBytes + bytes.length > mostBytesFetchedPerSuit) {
       return FileNotSaved(
         "${folder.suit}'s fetched files would pass "
