@@ -194,6 +194,7 @@ void main() {
       status: status,
       body: Uint8List.fromList(utf8.encode(body)),
       location: null,
+      contentType: null,
     );
   }
 
@@ -284,7 +285,7 @@ void main() {
       method: ChangingMethod.post,
       path: WebPath.parse(path)!,
       account: cam,
-      body: RequestBody('{}', ContentType.json),
+      body: TextRequestBody.of('{}', ContentType.json)!,
     );
     final requests = webRequestsOf([
       post('/one'),

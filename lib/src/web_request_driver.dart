@@ -13,12 +13,17 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 import 'credential.dart';
 import 'logbook_web_requests.dart' show recordable;
 import 'socket_over_raw_socket.dart';
+import 'suit_files.dart';
 import 'web_request_sender.dart';
-import 'body_programs.dart';
 
 /// One HTTP response: its [status], its [body] or null when the body ran
 /// past the call's limit, and the address a redirect names in [location].
-typedef HttpResult = ({int status, Uint8List? body, Uri? location});
+typedef HttpResult = ({
+  int status,
+  Uint8List? body,
+  Uri? location,
+  ContentType? contentType,
+});
 
 /// Sends [request], reading at most [maxBytes] of the body and never
 /// following a redirect, and connecting only to an address for which
@@ -51,11 +56,19 @@ final class OutgoingGet extends OutgoingRequest {
   const OutgoingGet(super.url, {super.authorization});
 }
 
+/// [raw]'s `type/subtype` alone, dropping every parameter, or null when it
+/// is longer than 127 characters or no media type: a site's header is its
+/// own text, and a saved file's record carries no more of it than its kind.
+ContentType? mediaTypeOnly(String raw) {
+  final essence = raw.split(';').first.trim().toLowerCase();
+  return essence.length > 127 ? null : ContentType.parse(essence);
+}
+
 /// A body as it goes on the wire: its [bytes] and their [contentType].
 typedef SentBody = ({Uint8List bytes, ContentType contentType});
 
 /// [body]'s text as it goes on the wire, in UTF-8.
-SentBody sentText(RequestBody body) =>
+SentBody sentText(TextRequestBody body) =>
     (bytes: utf8.encode(body.text), contentType: body.contentType);
 
 /// A request that changes something, carrying [body] when there is one.
@@ -122,8 +135,8 @@ final class WebRequestDriver {
   /// Listens on [socket], carrying out requests under [accounts] for the
   /// user [caller] alone. A socket file nothing listens on is replaced.
   /// [http], [now], [log] and [socketUserReader] are `dart:io`'s, the
-  /// clock's, silence and the running kernel's by default; [readers] and
-  /// [builders] are as [WebRequestSender] takes them.
+  /// clock's, silence and the running kernel's by default; [files] is as
+  /// [WebRequestSender] takes it.
   static Future<WebRequestDriver> start(
     Map<Account, Credential> accounts, {
     required UserId caller,
@@ -132,8 +145,7 @@ final class WebRequestDriver {
     DateTime Function()? now,
     void Function(String line)? log,
     SocketUserReader? socketUserReader,
-    Map<ProgramRelease, ReadsBodyText> readers = const {},
-    Map<ProgramRelease, BuildsBodyBytes> builders = const {},
+    SuitFiles? files,
     int maxBodyBytes = defaultMaxBodyBytes,
   }) async {
     final lines = neverThrowing(log ?? (_) {});
@@ -143,8 +155,7 @@ final class WebRequestDriver {
         http: http,
         now: now,
         log: lines,
-        readers: readers,
-        builders: builders,
+        files: files,
         maxBodyBytes: maxBodyBytes,
       ),
       lines,
@@ -311,6 +322,12 @@ Future<HttpResult> httpCall(
     }
     final res = await req.close().timeout(quiet);
     final location = res.headers.value(HttpHeaders.locationHeader);
+    final contentType = switch (res.headers.value(
+      HttpHeaders.contentTypeHeader,
+    )) {
+      null => null,
+      final raw => mediaTypeOnly(raw),
+    };
     final read = BytesBuilder(copy: false);
     await for (final chunk in res.timeout(quiet)) {
       read.add(chunk);
@@ -319,6 +336,7 @@ Future<HttpResult> httpCall(
           status: res.statusCode,
           body: null,
           location: location == null ? null : Uri.tryParse(location),
+          contentType: contentType,
         );
       }
     }
@@ -326,6 +344,7 @@ Future<HttpResult> httpCall(
       status: res.statusCode,
       body: read.takeBytes(),
       location: location == null ? null : Uri.tryParse(location),
+      contentType: contentType,
     );
   } finally {
     client.close(force: true);

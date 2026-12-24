@@ -7,6 +7,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:test/test.dart';
 
@@ -150,8 +151,7 @@ Future<CarriesOutWebRequests> startDriver(
   DateTime Function()? now,
   void Function(String line)? log,
   void Function(Uint8List bytes)? sentBytes,
-  Map<ProgramRelease, ReadsBodyText> readers = const {},
-  Map<ProgramRelease, BuildsBodyBytes> builders = const {},
+  SuitFiles? files,
   int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
 }) async {
   if (http == null &&
@@ -174,8 +174,7 @@ Future<CarriesOutWebRequests> startDriver(
           ),
     now: now,
     log: log,
-    readers: readers,
-    builders: builders,
+    files: files,
     maxBodyBytes: maxBodyBytes,
   );
   addTearDown(driver.close);

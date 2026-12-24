@@ -45,8 +45,8 @@ final postingAs = Account.parse('chat-for-tests')!;
   DenialReason? refused,
   ObjectId? previous,
   PostGrantForTests? postTo,
-  ReadsText? reads,
-  BuildsBody? builds,
+  ({SavesBodyToFile consent, NumberedSuit suit})? saves,
+  ({SendsBuiltFile consent, NumberedSuit suit})? sends,
 }) {
   final stored = utf8.encode(
     '${ActionProposedByAgentLoop.kind}\n${previous?.hex ?? '-'}\n'
@@ -57,20 +57,27 @@ final postingAs = Account.parse('chat-for-tests')!;
   final Decision decision = switch ((action, refused)) {
     (_, final reason?) => Deny.of(action, reason, reliedOn),
     (FetchAction(:final fetch), null) => AllowedFetch.of(
-      (reads == null
-          ? GrantedFetch.of(fetch, rule, keeps, byRow)
-          : GrantedFetch.readingText(fetch, rule, reads, byRow))!,
+      (switch (saves) {
+        null => GrantedFetch.of(fetch, rule, keeps, byRow),
+        (:final consent, :final suit) => GrantedFetch.savingToFile(
+          fetch,
+          rule,
+          consent,
+          suit,
+          byRow,
+        ),
+      })!,
       validUntil: validUntil,
       reliedOn: reliedOn,
     ),
     (MakeWebRequestsAction(:final requests), null) => AllowedWebRequests.of(
-      GrantedWebRequests.withBuiltBodies([
+      GrantedWebRequests.of([
         for (final r in requests.requests)
           (
             request: r,
             rule: rule,
             keeps: keeps,
-            builds: r.body?.builtBy == null ? null : builds,
+            sendsBuiltFile: r.body is BuiltFile ? sends : null,
             by: byRow,
           ),
       ])!,
@@ -188,7 +195,7 @@ final class _PostsEachLine implements WritesPostRequests<PostsUnderWebAddress> {
         to.prefix.origin,
         method: ChangingMethod.post,
         path: WebPath.parse('/chats/1/messages')!,
-        body: RequestBody(line, ContentType.textPlain),
+        body: TextRequestBody.of(line, ContentType.textPlain)!,
         keep: BodyToKeep.text,
       ),
   ];

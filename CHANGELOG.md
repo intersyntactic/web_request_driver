@@ -1,26 +1,29 @@
 # Changelog
 
-## 0.21.0
+## 0.22.0
 
-- Runs programs on a body, each under the release a grant names
-  (is_web_request_vocabulary ^0.13.2's `ProgramRelease`), from a table
-  fixed at start-up; a grant naming a release the driver doesn't have is
-  refused before anything is sent. `WebRequestSender` and
-  `WebRequestDriver.start` take `readers` and `builders`.
-- Reads a body's text: under `readingText` it hands the fetched bytes to
-  the reader and keeps the window, its start, the bytes' sha256 and the
-  text's length (`cutFromBody`), never the bytes. `DocxReaderOverSocket`
-  is is_docx_module's reader, over `DOCX_READER_SOCKET`.
-- Sends a built body: under `sendingBuiltBody` it builds the bytes with
-  the named builder (is_docx_module's `.docx` from Markdown) and sends
-  them, recording `builtBody` on every response. `OutgoingChange` carries
-  bytes (`SentBody`).
-- Refuses, before anything is sent, a grant to save a file.
-- A builder that throws is `NothingRan`: nothing was sent.
-- On is_docx_module ^0.5.0, crypto ^3.0.8, is_web_request_vocabulary
-  ^0.13.2, is_web_address_vocabulary ^0.4.5, is_flight_director_entries
-  ^0.4.1 (whose allows carry `readsText` and `buildsBody`) and, in
-  development, is_flight_rules ^0.32.2.
+- Saves a fetched body to a file: under a grant's `savesToFile`, a 2xx
+  body goes to `/run/is-<agency>-fetched/<suit>/<sha256>` (written whole,
+  made 0440, then renamed), up to the grant's cap and 256 MiB per suit,
+  and the response names it (`savedFile`: sha256, size, content type),
+  never the bytes or the path.
+- Sends a built file: a `BuiltFile` body is read from
+  `/run/is-<agency>-built/<suit>/<sha256>`, never through a link, checked
+  against its name and the grant's cap before a byte is sent, and the
+  checked bytes are what is sent.
+- The folders are infra's; a missing one is a refusal. `SuitFiles` is
+  passed to `WebRequestSender` and `WebRequestDriver.start`.
+- Runs no program on a body: the reader client, the in-process builder,
+  `DOCX_READER_SOCKET` and is_docx_module are gone.
+- Re-exports no other package: import `UserId` from
+  is_logbook_vocabulary and `Kernel` and `SocketUserReader` from
+  is_unix_socket_user_check directly.
+- `HttpResult` carries the response's content type. `OutgoingChange`
+  carries bytes (`SentBody`).
+- On is_web_request_vocabulary ^0.14.0, is_content_id ^0.2.1,
+  is_trajectory_os_user_vocabulary ^0.4.0,
+  is_web_address_vocabulary ^0.4.5 and is_flight_director_entries ^0.5.0;
+  in development, is_flight_rules ^0.33.0.
 
 ## 0.20.0
 

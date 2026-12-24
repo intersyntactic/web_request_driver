@@ -46,8 +46,12 @@ void main() {
     body = '';
     driver = await startDriver(
       accounts,
-      http: (method, url, headers, sent, _) async =>
-          (status: status, body: utf8.encode(body), location: null),
+      http: (method, url, headers, sent, _) async => (
+        status: status,
+        body: utf8.encode(body),
+        location: null,
+        contentType: null,
+      ),
     );
   });
 

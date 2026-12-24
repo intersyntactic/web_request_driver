@@ -28,10 +28,6 @@
 /// socket; set but empty or not the web driver's name, it exits.
 ///
 /// Either way, systemd sets `CREDENTIALS_DIRECTORY` from `LoadCredential=`.
-/// `DOCX_READER_SOCKET`, when set, is the docx reader's socket,
-/// `/run/is-<agency>-docx-reader/reader.sock` and nowhere else: a grant to
-/// read a Word document's text is carried out through it, and refused
-/// before anything is sent when it is unset.
 ///
 /// Exits 78 when it cannot start as configured, or when the logbook refuses
 /// its serving entry or its subscription, which a restart would not change.
@@ -45,12 +41,8 @@ import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show ServingRefused, UnitRun, WebDriver;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
-    show DriverName;
+    show DriverName, UserId;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
-import 'package:is_docx_module/is_docx_module.dart'
-    show DocxProgram, docxModuleVersion;
-import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show ProgramRelease;
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 
 Future<void> main() async {
@@ -66,56 +58,21 @@ Future<void> main() async {
   } on Exception catch (e) {
     _fail('$e');
   }
-  final programs = _bodyPrograms(env);
   switch (env['DRIVER_NAME']) {
     case null:
-      await _serveTheSocket(env, accounts, programs, stop);
+      await _serveTheSocket(env, accounts, stop);
     case final name:
       final driver = DriverName.parse(name);
       if (driver == null || WebDriver.named(driver) == null) {
         _fail('DRIVER_NAME "$name" is not ${WebDriver.web.name}');
       }
-      await _takeFromTheLogbook(env, accounts, programs, stop);
+      await _takeFromTheLogbook(env, accounts, stop);
   }
-}
-
-/// The programs this driver runs on a body, each under the release a
-/// grant names: is_docx_module's builder of a `.docx` from Markdown, and its
-/// reader of a `.docx`'s text when `DOCX_READER_SOCKET` names the reader's
-/// socket. A release that doesn't parse stops the start here rather than
-/// every request later.
-typedef BodyPrograms = ({
-  Map<ProgramRelease, ReadsBodyText> readers,
-  Map<ProgramRelease, BuildsBodyBytes> builders,
-});
-
-BodyPrograms _bodyPrograms(Map<String, String> env) {
-  ProgramRelease release(DocxProgram program) =>
-      docxRelease(program) ??
-      _fail(
-        '${program.releaseName}@$docxModuleVersion is not a program release',
-      );
-  final builders = {release(DocxProgram.markdownToDocx): buildDocx};
-  final socket = env['DOCX_READER_SOCKET'];
-  if (socket == null) return (readers: const {}, builders: builders);
-  if (!isDocxReaderSocketPath(socket)) {
-    _fail(
-      'DOCX_READER_SOCKET "$socket" is not '
-      '/run/is-<agency>-docx-reader/reader.sock',
-    );
-  }
-  return (
-    readers: {
-      release(DocxProgram.docxToText): DocxReaderOverSocket(File(socket)).read,
-    },
-    builders: builders,
-  );
 }
 
 Future<void> _serveTheSocket(
   Map<String, String> env,
   Map<Account, Credential> accounts,
-  BodyPrograms programs,
   Future<void> stop,
 ) async {
   final [socket, caller] = [
@@ -136,8 +93,6 @@ Future<void> _serveTheSocket(
       caller: uid,
       socket: File(socket),
       log: stdout.writeln,
-      readers: programs.readers,
-      builders: programs.builders,
     );
   } on Object catch (e) {
     _fail('$e');
@@ -154,7 +109,6 @@ Future<void> _serveTheSocket(
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
   Map<Account, Credential> accounts,
-  BodyPrograms programs,
   Future<void> stop,
 ) async {
   for (final name in [
@@ -179,12 +133,7 @@ Future<void> _takeFromTheLogbook(
     entries: WebRequestTakeEntries(run, user, stdout.writeln),
     subscribe: LogbookReader(readSocket).subscribe,
     write: LogbookWriter(writeSocket).write,
-    web: WebRequestSender(
-      accounts,
-      log: stdout.writeln,
-      readers: programs.readers,
-      builders: programs.builders,
-    ),
+    web: WebRequestSender(accounts, log: stdout.writeln),
   );
   stdout.writeln(
     'taking web requests allowed to ${WebDriver.web.name} from the logbook '
