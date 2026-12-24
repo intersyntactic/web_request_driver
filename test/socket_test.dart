@@ -5,6 +5,9 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
+import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
+    show Kernel, SocketUserReader;
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:test/test.dart';
 

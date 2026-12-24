@@ -41,7 +41,7 @@ import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show ServingRefused, UnitRun, WebDriver;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
-    show DriverName;
+    show DriverName, UserId;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 

@@ -15,6 +15,9 @@
   passed to `WebRequestSender` and `WebRequestDriver.start`.
 - Runs no program on a body: the reader client, the in-process builder,
   `DOCX_READER_SOCKET` and is_docx_module are gone.
+- Re-exports no other package: import `UserId` from
+  is_logbook_vocabulary and `Kernel` and `SocketUserReader` from
+  is_unix_socket_user_check directly.
 - `HttpResult` carries the response's content type. `OutgoingChange`
   carries bytes (`SentBody`).
 - On is_web_request_vocabulary ^0.14.0, is_content_id ^0.2.1,
