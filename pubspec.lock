@@ -220,20 +220,19 @@ packages:
   is_flight_director_entries:
     dependency: "direct main"
     description:
-      path: "packages/entries"
-      ref: "0b9c5e4"
-      resolved-ref: "0b9c5e4235b16e990bc05c22bc83cd6ad9066b2f"
-      url: "https://github.com/intersyntactic/flight_director"
-    source: git
+      name: is_flight_director_entries
+      sha256: "76c377207ee17cfdb2a220d239a388b9c2a7f3f1c5c27d5d172e0ce944ba6e7f"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.5.0"
   is_flight_rules:
     dependency: "direct dev"
     description:
       name: is_flight_rules
-      sha256: "1d66d6ae3303f5f0ba97f3666ff2b45150dbfc34a7c65ae0bc2842c2b6328817"
+      sha256: "124e8a72ee0d2ba5c6008a706407a8ec9b8a7ab2aa3c2b2139d68c2ce0645f8a"
       url: "https://pub.dev"
     source: hosted
-    version: "0.33.0"
+    version: "0.33.1"
   is_logbook:
     dependency: "direct dev"
     description:
@@ -286,10 +285,10 @@ packages:
     dependency: transitive
     description:
       name: is_program_request_vocabulary
-      sha256: e67a8050c5b1c5df6d3a4beeff2a85ed085614d9f865c2646e9793de8e93564a
+      sha256: "673d8cc5400d25559f854f8a00567f0ae1a3826861d472573a85128d00d8c87e"
       url: "https://pub.dev"
     source: hosted
-    version: "0.8.0"
+    version: "0.8.1"
   is_relative_path_vocabulary:
     dependency: "direct dev"
     description:
