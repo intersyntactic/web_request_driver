@@ -85,6 +85,11 @@ final class SuitFiles {
 
   static final _random = Random.secure();
 
+  /// Each suit's saves under way, so one save's quota check and write run
+  /// before the next one's check: concurrent saves can't all pass a check
+  /// that counted none of them.
+  final _saving = <NumberedSuit, Future<void>>{};
+
   Directory fetchedFolder(NumberedSuit suit) =>
       Directory('$root/is-${suit.agency.name}-fetched/${suit.name}');
 
@@ -95,7 +100,19 @@ final class SuitFiles {
   /// under a name no one else uses, synced and made 0440, then renamed, so
   /// a file under a sha256 name is always whole. A file already there
   /// under that name holds the same bytes, so it is kept.
-  Future<FileSave> saveFetched(NumberedSuit suit, Uint8List bytes) async {
+  Future<FileSave> saveFetched(NumberedSuit suit, Uint8List bytes) {
+    final before = _saving[suit] ?? Future<void>.value();
+    final saved = before.then((_) => _save(suit, bytes));
+    final done = saved.then<void>((_) {});
+    _saving[suit] = done;
+    // Forgotten once done, unless a later save has taken its place.
+    done.whenComplete(() {
+      if (identical(_saving[suit], done)) _saving.remove(suit);
+    });
+    return saved;
+  }
+
+  Future<FileSave> _save(NumberedSuit suit, Uint8List bytes) async {
     final folder = fetchedFolder(suit);
     if (await FileSystemEntity.type(folder.path, followLinks: false) !=
         FileSystemEntityType.directory) {
@@ -107,7 +124,14 @@ final class SuitFiles {
         FileSystemEntityType.file) {
       return FileSaved(id, bytes.length);
     }
-    final held = await _bytesIn(folder);
+    final int held;
+    try {
+      held = await _bytesIn(folder);
+    } on FileSystemException catch (e) {
+      return FileNotSaved(
+        'could not count what is saved: ${e.osError?.message ?? e.message}',
+      );
+    }
     if (held + bytes.length > mostBytesFetchedPerSuit) {
       return FileNotSaved(
         "$suit's fetched files would pass $mostBytesFetchedPerSuit bytes",

@@ -92,6 +92,16 @@ void main() {
       expect(namesIn(fetched), [ObjectId.of(bytes('123456')).hex]);
     });
 
+    test('concurrent saves for one suit stay within its limit', () async {
+      final store = files(mostBytes: 10);
+      final saves = await Future.wait([
+        for (final s in ['aaaaaa', 'bbbbbb', 'cccccc'])
+          store.saveFetched(suit, bytes(s)),
+      ]);
+      expect(saves.whereType<FileSaved>(), hasLength(1));
+      expect(namesIn(fetched), hasLength(1));
+    });
+
     test('leaves nothing when the mode can\'t be set', () async {
       final saved = await files(chmodWorks: false)
           .saveFetched(suit, bytes('x'));

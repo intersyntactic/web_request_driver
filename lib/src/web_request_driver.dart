@@ -56,6 +56,14 @@ final class OutgoingGet extends OutgoingRequest {
   const OutgoingGet(super.url, {super.authorization});
 }
 
+/// [raw]'s `type/subtype` alone, dropping every parameter, or null when it
+/// is longer than 127 characters or no media type: a site's header is its
+/// own text, and a saved file's record carries no more of it than its kind.
+ContentType? mediaTypeOnly(String raw) {
+  final essence = raw.split(';').first.trim().toLowerCase();
+  return essence.length > 127 ? null : ContentType.parse(essence);
+}
+
 /// A body as it goes on the wire: its [bytes] and their [contentType].
 typedef SentBody = ({Uint8List bytes, ContentType contentType});
 
@@ -318,7 +326,7 @@ Future<HttpResult> httpCall(
       HttpHeaders.contentTypeHeader,
     )) {
       null => null,
-      final raw => ContentType.parse(raw),
+      final raw => mediaTypeOnly(raw),
     };
     final read = BytesBuilder(copy: false);
     await for (final chunk in res.timeout(quiet)) {
