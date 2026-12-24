@@ -79,7 +79,8 @@ final class WebRequestSender implements CarriesOutWebRequests {
   ///
   /// A body to be saved has its suit's fetched folder held open before
   /// anything is sent, so a folder removed and made again for the suit's
-  /// next trajectory meanwhile never receives it.
+  /// next trajectory while the request runs never receives it. The folder
+  /// held is the one there when the request starts.
   Future<Outcome<WebResponse>> _carryOutAnswering(
     GrantedRequest granted,
   ) async {
