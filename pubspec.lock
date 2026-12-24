@@ -45,10 +45,10 @@ packages:
     dependency: "direct main"
     description:
       name: checked_json
-      sha256: "15c3884f6bc7517623f53cfc4c37f9038b2955a8dac732eaa28ecc5231b339de"
+      sha256: "4a04af5a4cdf8746ac309bf60346af23089187e007ea88311d503a2849935907"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.6"
+    version: "0.7.7"
   cli_config:
     dependency: transitive
     description:
@@ -164,11 +164,10 @@ packages:
   is_action_vocabulary:
     dependency: "direct dev"
     description:
-      path: "."
-      ref: cb940d9
-      resolved-ref: cb940d9ee956d539db0fb9169e9883c5d90b0395
-      url: "https://github.com/intersyntactic/action_vocabulary"
-    source: git
+      name: is_action_vocabulary
+      sha256: "77aa82330514d348a4087d6697edb21355370f1fa264c52da36428c523207ac2"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.4.1"
   is_agent_loop_entries:
     dependency: "direct dev"
@@ -189,20 +188,19 @@ packages:
   is_conversation_vocabulary:
     dependency: "direct main"
     description:
-      path: "."
-      ref: ac3c7f9
-      resolved-ref: ac3c7f97ddf79ea2fafeff9406a67b7f5dbc7a45
-      url: "https://github.com/intersyntactic/conversation_vocabulary"
-    source: git
+      name: is_conversation_vocabulary
+      sha256: f441e1b4a28fcd2c8cc8b6920c15349b9f457a7049ef669475f7a69651b093c0
+      url: "https://pub.dev"
+    source: hosted
     version: "0.14.1"
   is_driver_unit_take_loop:
     dependency: "direct main"
     description:
       name: is_driver_unit_take_loop
-      sha256: "2929e0417e74459647709752a53d32c8101edf6e5f9b17e6d5a4122f8fafad07"
+      sha256: "64594673ea6e2e374a5bce8365e85c1b0ebc42cc5914375061f74d0b5cc436e7"
       url: "https://pub.dev"
     source: hosted
-    version: "0.9.0"
+    version: "0.9.1"
   is_driver_version_check:
     dependency: "direct main"
     description:
@@ -231,20 +229,19 @@ packages:
   is_flight_rules:
     dependency: "direct dev"
     description:
-      path: "."
-      ref: "2b2ab50"
-      resolved-ref: "2b2ab504d73c009dc8128fa0bbdf0631101e358d"
-      url: "https://github.com/intersyntactic/flight_rules"
-    source: git
+      name: is_flight_rules
+      sha256: "1d66d6ae3303f5f0ba97f3666ff2b45150dbfc34a7c65ae0bc2842c2b6328817"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.33.0"
   is_logbook:
     dependency: "direct dev"
     description:
       name: is_logbook
-      sha256: "5158e27a89277e4aeba93db9b2c88337f8e8921bebba9a9277137aaafc1c486b"
+      sha256: "578ed0a0bed9b269d4de264e933619554674180fdcd99ca07b34ede6dc541f22"
       url: "https://pub.dev"
     source: hosted
-    version: "0.17.2"
+    version: "0.17.4"
   is_logbook_client:
     dependency: "direct main"
     description:
@@ -286,7 +283,7 @@ packages:
     source: hosted
     version: "0.5.0"
   is_program_request_vocabulary:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
       name: is_program_request_vocabulary
       sha256: e67a8050c5b1c5df6d3a4beeff2a85ed085614d9f865c2646e9793de8e93564a
@@ -305,10 +302,10 @@ packages:
     dependency: transitive
     description:
       name: is_tool_definition_vocabulary
-      sha256: "34d04fe9a9ea77d45b5ac5a680917f9e5eeae35560649e03cff0491289967146"
+      sha256: "64ed1ed8b55415147ae2430fbf22c72e74527bc11002e214a4af9f5e9adbf552"
       url: "https://pub.dev"
     source: hosted
-    version: "0.13.1"
+    version: "0.13.2"
   is_tool_expression_vocabulary:
     dependency: transitive
     description:
@@ -337,10 +334,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_unix_socket_user_check
-      sha256: e433eaef56d6d527f63ae9d3f9f0c75ee1bd046f375144d334a19b04f9f6d215
+      sha256: "142f01783496e6b345a743e85c56f2045e5b30c949298a0a3df449b2c57bae1d"
       url: "https://pub.dev"
     source: hosted
-    version: "0.5.0"
+    version: "0.5.1"
   is_web_address_vocabulary:
     dependency: "direct main"
     description:
