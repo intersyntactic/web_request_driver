@@ -355,7 +355,7 @@ void main() {
         OutgoingChange(
           ChangingMethod.post,
           Uri.parse('https://good.test:${echo.port}/'),
-          body: sentText(RequestBody(large, ContentType.json)),
+          body: sentText(TextRequestBody.of(large, ContentType.json)!),
         ),
         16 << 20,
         lookUp: resolvingTo(['127.0.0.1']),
@@ -389,7 +389,9 @@ void main() {
           OutgoingChange(
             ChangingMethod.post,
             Uri.parse('https://good.test:${stalled.port}/'),
-            body: sentText(RequestBody('x' * (32 << 20), ContentType.json)),
+            body: sentText(
+              TextRequestBody.of('x' * (32 << 20), ContentType.json)!,
+            ),
           ),
           1 << 20,
           lookUp: resolvingTo(['127.0.0.1']),

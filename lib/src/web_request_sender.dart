@@ -12,6 +12,7 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
 import 'credential.dart';
+import 'suit_files.dart';
 import 'web_request_driver.dart';
 
 /// Carries out granted web requests under named accounts. It holds each
@@ -20,21 +21,25 @@ import 'web_request_driver.dart';
 /// the flight director granted.
 final class WebRequestSender implements CarriesOutWebRequests {
   /// Sends under [accounts]. [http], [now] and [log] are `dart:io`'s, the
-  /// clock's and silence by default.
+  /// clock's and silence by default; [files] are the suits' folders under
+  /// `/run`.
   WebRequestSender(
     Map<Account, Credential> accounts, {
     HttpCall? http,
     DateTime Function()? now,
     void Function(String line)? log,
+    SuitFiles? files,
     this.maxBodyBytes = defaultMaxBodyBytes,
   }) : _accounts = Map.unmodifiable(accounts),
        _http = http ?? httpCall,
        _now = now ?? DateTime.now,
-       _log = neverThrowing(log ?? _silent);
+       _log = neverThrowing(log ?? _silent),
+       _files = files ?? SuitFiles();
 
   final Map<Account, Credential> _accounts;
   final HttpCall _http;
   final DateTime Function() _now;
+  final SuitFiles _files;
 
   /// The largest body read from a site. A body kept for the logbook that is
   /// larger is [StoppedPartway].
@@ -87,19 +92,37 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   Future<Outcome<WebResponse>> _carryOut(GrantedRequest granted) async {
     final request = granted.proposed;
-    if (granted.savesToFile != null) {
-      return const NothingRan('this driver saves no files');
+    final SentBody? body;
+    switch (request.body) {
+      case null:
+        body = null;
+      case final TextRequestBody text:
+        body = sentText(text);
+      // Read whole and checked against its name before a byte is sent, and
+      // those checked bytes are what is sent, so a file swapped after the
+      // check is never what goes out.
+      case BuiltFile(:final sha256, :final contentType):
+        final send = granted.sendsBuiltFile;
+        if (send == null) {
+          return const NothingRan('a built file with no grant to send it');
+        }
+        switch (await _files.readBuilt(
+          send.suit,
+          sha256,
+          mostBytes: send.consent.mostBytes,
+        )) {
+          case FileNotRead(:final why):
+            return NothingRan(why);
+          case FileReadChecked(:final bytes):
+            body = (bytes: bytes, contentType: contentType);
+        }
     }
-    if (granted.readsText != null || request.readAs != null) {
-      return const NothingRan('this driver reads no text');
-    }
-    if (granted.buildsBody != null || request.body?.builtBy != null) {
-      return const NothingRan('this driver builds no bodies');
-    }
-    final body = switch (request.body) {
-      null => null,
-      final body => sentText(body),
-    };
+    final saves = granted.savesToFile;
+    // A body saved to a file stops at the grant's limit, or this driver's
+    // own when that is smaller.
+    final maxBytes = saves == null
+        ? maxBodyBytes
+        : min(maxBodyBytes, saves.consent.mostBytes);
     final url = _url(request);
     if (url == null) return NothingRan('path leaves ${request.origin}');
     final account = request.account;
@@ -160,7 +183,7 @@ final class WebRequestSender implements CarriesOutWebRequests {
     while (true) {
       final HttpResult r;
       try {
-        r = await _http(send, maxBodyBytes);
+        r = await _http(send, maxBytes);
       } on NothingSent catch (e) {
         // Before a redirect it is the request itself that never left, so
         // it is safe to try again.
@@ -195,6 +218,16 @@ final class WebRequestSender implements CarriesOutWebRequests {
           return StoppedPartway(
             why: '$at answered ${r.status}, not an HTTP status',
             done: null,
+          );
+        case SuccessfulStatus() when saves != null:
+          return _savedToFile(
+            request,
+            saves,
+            at,
+            status,
+            r.body,
+            r.contentType,
+            redirects,
           );
         case SuccessfulStatus():
           return _successful(
@@ -326,6 +359,54 @@ final class WebRequestSender implements CarriesOutWebRequests {
       case NothingRan(:final why) || StoppedPartway(:final why):
         _log('${_logStart(request, redirects)}$status: body not kept: $why');
         return StoppedPartway(why: '$at: $why', done: response(const NoBody()));
+    }
+  }
+
+  /// A 2xx from [at] under a grant to save its body: the body saved in
+  /// [saves]'s suit's fetched folder, answered by its sha256, size and
+  /// content type, never the bytes or where they are. The fetch was done,
+  /// so a body not saved stops partway.
+  Future<Outcome<WebResponse>> _savedToFile(
+    ProposedRequest request,
+    GrantedFileSave saves,
+    Origin at,
+    SuccessfulStatus status,
+    Uint8List? bytes,
+    ContentType? contentType,
+    List<Origin> redirects,
+  ) async {
+    Outcome<WebResponse> notSaved(String why) {
+      _log('${_logStart(request, redirects)}$status: not saved: $why');
+      return StoppedPartway(
+        why: '$at: $why',
+        done: SuccessfulResponse(status, redirects: redirects),
+      );
+    }
+
+    if (bytes == null) {
+      return notSaved(
+        'body over ${min(maxBodyBytes, saves.consent.mostBytes)} bytes',
+      );
+    }
+    switch (await _files.saveFetched(saves.suit, bytes)) {
+      case FileNotSaved(:final why):
+        return notSaved(why);
+      case FileSaved(:final id, :final sizeInBytes):
+        final saved = SavedFile.of(
+          sha256: id,
+          sizeInBytes: sizeInBytes,
+          contentType: contentType,
+        );
+        if (saved == null) {
+          return notSaved('$sizeInBytes bytes is no saved file');
+        }
+        _log(
+          '${_logStart(request, redirects)}$status saved $sizeInBytes bytes '
+          'for ${saves.suit}',
+        );
+        return Ran(
+          SuccessfulResponse.savedToFile(status, saved, redirects: redirects),
+        );
     }
   }
 
@@ -481,8 +562,9 @@ final class WebRequestSender implements CarriesOutWebRequests {
         OutgoingChange(
           ChangingMethod.post,
           app.tokenUrl,
-          body: sentText(
-            RequestBody(app.tokenForm, ContentType.formUrlEncoded),
+          body: (
+            bytes: utf8.encode(app.tokenForm),
+            contentType: ContentType.formUrlEncoded,
           ),
         ),
         _maxTokenBytes,

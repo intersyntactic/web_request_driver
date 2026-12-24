@@ -73,6 +73,7 @@ void main() {
       status: status,
       body: utf8.encode(jsonEncode(answerJson)),
       location: null,
+      contentType: null,
     );
   }
 
@@ -113,7 +114,7 @@ void main() {
           method: ChangingMethod.post,
           path: WebPath.parse('/v3/things')!,
           account: bot,
-          body: RequestBody('{"a":1}', ContentType.json),
+          body: TextRequestBody.of('{"a":1}', ContentType.json)!,
         ),
       ),
     );

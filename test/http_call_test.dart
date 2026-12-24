@@ -52,7 +52,7 @@ void main() {
 
   Uri url(String query) => Uri.parse('http://127.0.0.1:${site.port}/$query');
 
-  final body = sentText(RequestBody('{}', ContentType.json));
+  final body = sentText(TextRequestBody.of('{}', ContentType.json)!);
   // Built inside each test: the site's port is known only once it's up.
   for (final (name, status, OutgoingRequest Function(Uri) send) in [
     for (final status in [301, 302, 303, 307, 308])
@@ -86,7 +86,7 @@ void main() {
         ChangingMethod.post,
         url(''),
         authorization: 'Bearer token',
-        body: sentText(RequestBody('{"a":1}', ContentType.json)),
+        body: sentText(TextRequestBody.of('{"a":1}', ContentType.json)!),
       ),
       1 << 20,
     );

@@ -20,6 +20,8 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart'
     show FetchAction, ReadAction;
+import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
+    show Agency, NumberedSuit;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -55,7 +57,7 @@ ProposedRequest post(String path) => ProposedRequest.change(
   api,
   method: ChangingMethod.post,
   path: WebPath.parse(path)!,
-  body: RequestBody('{}', ContentType.json),
+  body: TextRequestBody.of('{}', ContentType.json)!,
 );
 
 /// Answers each request with the next of [answers], recording what it was
@@ -100,41 +102,30 @@ void main() {
       expect(logged, isEmpty);
     });
 
-    test('an allowed text read keeps its reader and window', () {
-      final reader = ProgramRelease.parse(
-        name: 'is_docx_module.docx_to_text',
-        version: '0.5.0',
-      )!;
-      final window = TextWindow.of(offset: 7, maxChars: 30, reader: reader)!;
+    test('an allowed fetch to a file keeps its cap and its suit', () {
+      final suit = NumberedSuit.of(Agency.parse('ens')!, 2)!;
       final allow = decided(
-        FetchAction(WebFetch.readingText(api, path: drive, window: window)),
-        reads: ReadsText.upTo(100, reader: reader)!,
+        FetchAction(WebFetch.toFile(api, path: drive)),
+        saves: (consent: SavesBodyToFile.upTo(4096)!, suit: suit),
       );
       final fetch = read(decisionEntry(allow.body))! as FetchToTake;
-      expect(fetch.request.readsText!.reader, reader);
-      expect(fetch.request.readsText!.mostChars, 100);
-      expect(fetch.request.proposed.readAs!.offset, 7);
-      expect(fetch.request.proposed.readAs!.maxChars, 30);
+      expect(fetch.request.savesToFile!.consent.mostBytes, 4096);
+      expect(fetch.request.savesToFile!.suit, suit);
+      expect(fetch.request.proposed.keepTo, const FileByHash());
       expect(logged, isEmpty);
     });
 
-    test('an allowed built body keeps its builder and its source', () {
-      final builder = ProgramRelease.parse(
-        name: 'is_docx_module.markdown_to_docx',
-        version: '0.5.0',
-      )!;
+    test('an allowed built file keeps its name, its cap and its suit', () {
+      final suit = NumberedSuit.of(Agency.parse('ens')!, 2)!;
       final docx = ContentType.parse(
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       )!;
+      final id = ObjectId.of(utf8.encode('built'));
       final put = ProposedRequest.change(
         api,
         method: ChangingMethod.put,
         path: WebPath.parse('/items/folder:/r.docx:/content')!,
-        body: RequestBody.builtFrom(
-          '# Title',
-          builder: builder,
-          contentType: docx,
-        ),
+        body: BuiltFile(id, docx),
         keep: BodyToKeep.text,
       );
       final allow = decided(
@@ -144,18 +135,14 @@ void main() {
             JsonFieldName.parse('name')!: const KeptScalar(),
           })!,
         ),
-        builds: BuildsBody.of(
-          builder: builder,
-          sends: docx,
-          method: ChangingMethod.put,
-          mostSourceBytes: 1024,
-        )!,
+        sends: (consent: SendsBuiltFile.upTo(1024)!, suit: suit),
       );
       final action = read(decisionEntry(allow.body))! as WebRequestsToTake;
       final granted = action.requests.single;
-      expect(granted.buildsBody!.builder, builder);
-      expect(granted.proposed.body!.builtBy, builder);
-      expect(granted.proposed.body!.text, '# Title');
+      expect(granted.sendsBuiltFile!.consent.mostBytes, 1024);
+      expect(granted.sendsBuiltFile!.suit, suit);
+      expect(granted.proposed.body, isA<BuiltFile>());
+      expect((granted.proposed.body! as BuiltFile).sha256, id);
       expect(granted.redirects, const FollowsNoRedirect());
       expect(logged, isEmpty);
     });
@@ -192,7 +179,13 @@ void main() {
       final action = read(decisionEntry(post.body))! as PostToTake;
       expect(action.proposed, post.proposed);
       expect(
-        [for (final r in action.granted.requests) r.proposed.body?.text],
+        [
+          for (final r in action.granted.requests)
+            switch (r.proposed.body) {
+              final TextRequestBody body => body.text,
+              _ => null,
+            },
+        ],
         ['one', 'two'],
       );
       expect(

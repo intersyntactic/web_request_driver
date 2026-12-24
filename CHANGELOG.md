@@ -2,15 +2,25 @@
 
 ## 0.22.0
 
-- Runs no program on a body: a grant to read a body's text
-  (`readingText`) or to send a built body (`sendingBuiltBody`) is refused
-  before anything is sent. Reading and building are programs the program
-  driver runs on files; this driver only makes web requests.
-- Refuses, before anything is sent, a grant to save a file.
-- `OutgoingChange` carries bytes (`SentBody`).
-- On crypto ^3.0.8, is_web_request_vocabulary ^0.13.2,
-  is_web_address_vocabulary ^0.4.5, is_flight_director_entries ^0.4.1
-  and, in development, is_flight_rules ^0.32.2.
+- Saves a fetched body to a file: under a grant's `savesToFile`, a 2xx
+  body goes to `/run/is-<agency>-fetched/<suit>/<sha256>` (written whole,
+  made 0440, then renamed), up to the grant's cap and 256 MiB per suit,
+  and the response names it (`savedFile`: sha256, size, content type),
+  never the bytes or the path.
+- Sends a built file: a `BuiltFile` body is read from
+  `/run/is-<agency>-built/<suit>/<sha256>`, never through a link, checked
+  against its name and the grant's cap before a byte is sent, and the
+  checked bytes are what is sent.
+- The folders are infra's; a missing one is a refusal. `SuitFiles` is
+  passed to `WebRequestSender` and `WebRequestDriver.start`.
+- Runs no program on a body: the reader client, the in-process builder,
+  `DOCX_READER_SOCKET` and is_docx_module are gone.
+- `HttpResult` carries the response's content type. `OutgoingChange`
+  carries bytes (`SentBody`).
+- On is_web_request_vocabulary ^0.14.0, is_content_id ^0.2.1,
+  is_trajectory_os_user_vocabulary ^0.4.0,
+  is_web_address_vocabulary ^0.4.5 and is_flight_director_entries ^0.5.0;
+  in development, is_flight_rules ^0.33.0.
 
 ## 0.20.0
 

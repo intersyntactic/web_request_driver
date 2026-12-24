@@ -6,6 +6,9 @@ import 'dart:typed_data';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
+    show Agency, NumberedSuit;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:test/test.dart';
@@ -27,8 +30,12 @@ final app = Credential.parse(
   }),
 );
 
-HttpResult answer(int status, String body, [Uri? location]) =>
-    (status: status, body: utf8.encode(body), location: location);
+HttpResult answer(int status, String body, [Uri? location]) => (
+  status: status,
+  body: utf8.encode(body),
+  location: location,
+  contentType: null,
+);
 
 typedef Call = ({Method method, Uri url, Map<String, String> headers});
 
@@ -97,7 +104,7 @@ void main() {
       method: ChangingMethod.post,
       path: WebPath.parse(path)!,
       account: account,
-      body: RequestBody('{}', ContentType.json),
+      body: TextRequestBody.of('{}', ContentType.json)!,
       keep: keep,
     ),
   );
@@ -144,46 +151,160 @@ void main() {
     expect(calls, isEmpty);
   });
 
-  group('runs no program on a body', () {
-    final program = ProgramRelease.parse(name: 'a_program', version: '1.0.0')!;
+  group('files', () {
+    final suit = NumberedSuit.of(Agency.parse('ens')!, 2)!;
+    final docx = ContentType.parse('application/octet-stream')!;
+    late Directory root;
+    late SuitFiles files;
+    late List<Uint8List> sent;
 
-    test('refuses a grant to read text, before anything is sent', () async {
-      final window = TextWindow.of(offset: 0, maxChars: 10, reader: program)!;
-      final granted = GrantedRequest.readingText(
-        ProposedRequest.readingText(api, window: window),
-        const FollowsNoRedirect(),
-        reads: ReadsText.upTo(10, reader: program)!,
-      )!;
-      final out = await (await driver()).carryOutWebRequest(granted);
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('web_files_');
+      files = SuitFiles(
+        root: root.path,
+        setReadOnlyForGroup: (_) async => true,
+      );
+      files.fetchedFolder(suit).createSync(recursive: true);
+      files.builtFolder(suit).createSync(recursive: true);
+      sent = [];
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    /// A driver whose site answers every request with [status] and
+    /// [body], or no body past the call's limit, as the real call does.
+    Future<CarriesOutWebRequests> answering(int status, String body) =>
+        startDriver(
+          {},
+          files: files,
+          sentBytes: sent.add,
+          http: (method, url, headers, _, maxBytes) async {
+            calls.add((method: method, url: url, headers: headers));
+            final bytes = utf8.encode(body);
+            return (
+              status: status,
+              body: bytes.length > maxBytes ? null : bytes,
+              location: null,
+              contentType: ContentType.parse('application/pdf'),
+            );
+          },
+        );
+
+    GrantedRequest toFile({int mostBytes = 1024}) =>
+        GrantedRequest.savingToFile(
+          ProposedRequest.fetchingToFile(api),
+          const FollowsNoRedirect(),
+          saves: SavesBodyToFile.upTo(mostBytes)!,
+          suit: suit,
+        )!;
+
+    GrantedRequest sendingFile(ObjectId id, {int mostBytes = 1024}) =>
+        GrantedRequest.sendingBuiltFile(
+          ProposedRequest.change(
+            api,
+            method: ChangingMethod.put,
+            body: BuiltFile(id, docx),
+          ),
+          const FollowsNoRedirect(),
+          sends: SendsBuiltFile.upTo(mostBytes)!,
+          keeps: const KeepsWholeBody(),
+          suit: suit,
+        )!;
+
+    List<String> fetchedNames() => [
+      for (final e in files.fetchedFolder(suit).listSync())
+        e.uri.pathSegments.last,
+    ];
+
+    test('saves a fetched body under its sha256, and answers only its name, '
+        'size and type', () async {
+      final out = await (await answering(
+        200,
+        'a document',
+      )).carryOutWebRequest(toFile());
+      final id = ObjectId.of(utf8.encode('a document'));
+      final saved = successful(out).savedFile!;
+      expect(saved.sha256, id);
+      expect(saved.sizeInBytes, 10);
+      expect(saved.contentType, ContentType.parse('application/pdf'));
+      expect(successful(out).body, const NoBody());
+      expect(fetchedNames(), [id.hex]);
+    });
+
+    test('stops a body over the grant\'s cap, saving nothing', () async {
+      final out = await (await answering(
+        200,
+        'more than four',
+      )).carryOutWebRequest(toFile(mostBytes: 4));
+      expect(out, isA<StoppedPartway<WebResponse>>());
+      expect(fetchedNames(), isEmpty);
+    });
+
+    test('saves nothing from a refusal, and answers it as one', () async {
+      final out = await (await answering(
+        404,
+        'not found',
+      )).carryOutWebRequest(toFile());
+      expect(out, isA<Ran<WebResponse>>());
+      expect((out as Ran<WebResponse>).output, isA<UnsuccessfulResponse>());
+      expect(fetchedNames(), isEmpty);
+    });
+
+    test(
+      'stops, the fetch done, when the suit\'s folder is not there',
+      () async {
+        files.fetchedFolder(suit).deleteSync();
+        final out = await (await answering(
+          200,
+          'x',
+        )).carryOutWebRequest(toFile());
+        expect(out, isA<StoppedPartway<WebResponse>>());
+        expect(calls, hasLength(1));
+        expect(files.fetchedFolder(suit).existsSync(), isFalse);
+      },
+    );
+
+    test('sends a built file\'s checked bytes', () async {
+      final bytes = utf8.encode('built bytes');
+      final id = ObjectId.of(bytes);
+      File('${files.builtFolder(suit).path}/${id.hex}').writeAsBytesSync(bytes);
+      final out = await (await answering(
+        201,
+        '{}',
+      )).carryOutWebRequest(sendingFile(id));
+      expect(successful(out).status.code, 201);
+      expect(sent.single, bytes);
+      expect(calls.single.headers['content-type'], docx.value);
+    });
+
+    test('refuses a built file that does not hash to its name, before '
+        'anything is sent', () async {
+      final id = ObjectId.of(utf8.encode('what was built'));
+      File('${files.builtFolder(suit).path}/${id.hex}')
+          .writeAsStringSync('swapped in');
+      final out = await (await answering(
+        201,
+        '{}',
+      )).carryOutWebRequest(sendingFile(id));
       expect(out, isA<NothingRan>());
-      expect((out as NothingRan).why, 'this driver reads no text');
       expect(calls, isEmpty);
     });
 
-    test('refuses a grant to build a body, before anything is sent', () async {
-      final sends = ContentType.parse('application/octet-stream')!;
-      final granted = GrantedRequest.sendingBuiltBody(
-        ProposedRequest.change(
-          api,
-          method: ChangingMethod.put,
-          body: RequestBody.builtFrom(
-            '# Title',
-            builder: program,
-            contentType: sends,
-          ),
+    test('refuses a built file over the grant\'s cap, or not there, before '
+        'anything is sent', () async {
+      final bytes = utf8.encode('twelve bytes');
+      final id = ObjectId.of(bytes);
+      File('${files.builtFolder(suit).path}/${id.hex}').writeAsBytesSync(bytes);
+      final d = await answering(201, '{}');
+      expect(
+        await d.carryOutWebRequest(sendingFile(id, mostBytes: 11)),
+        isA<NothingRan>(),
+      );
+      expect(
+        await d.carryOutWebRequest(
+          sendingFile(ObjectId.of(utf8.encode('absent'))),
         ),
-        const FollowsNoRedirect(),
-        builds: BuildsBody.of(
-          builder: program,
-          sends: sends,
-          method: ChangingMethod.put,
-          mostSourceBytes: 100,
-        )!,
-        keeps: const KeepsWholeBody(),
-      )!;
-      final out = await (await driver()).carryOutWebRequest(granted);
-      expect(out, isA<NothingRan>());
-      expect((out as NothingRan).why, 'this driver builds no bodies');
+        isA<NothingRan>(),
+      );
       expect(calls, isEmpty);
     });
   });
@@ -297,6 +418,7 @@ void main() {
                 ...utf8.encode('"}'),
               ]),
               location: null,
+              contentType: null,
             ),
     );
     final out = await d.carryOutWebRequest(
@@ -516,7 +638,12 @@ void main() {
         final r = site[key] ?? answer(404, 'no such page');
         final read = r.body;
         return read != null && read.length > maxBytes
-            ? (status: r.status, body: null, location: r.location)
+            ? (
+                status: r.status,
+                body: null,
+                location: r.location,
+                contentType: null,
+              )
             : r;
       },
     );
@@ -595,6 +722,7 @@ void main() {
         status: 200,
         body: zip,
         location: null,
+        contentType: null,
       );
       final r = await ran(
         (await reading()).carryOutWebRequest(get('/a', keep: BodyToKeep.bytes)),
@@ -619,6 +747,7 @@ void main() {
         status: 200,
         body: Uint8List.fromList([0xef, 0xbb, 0xbf, ...utf8.encode('hi')]),
         location: null,
+        contentType: null,
       );
       final r = await ran((await reading()).carryOutWebRequest(get('/a')));
       expect((r.body as TextBody).text, '\u{feff}hi');
@@ -629,6 +758,7 @@ void main() {
         status: 200,
         body: Uint8List.fromList([0xff, 0xfe]),
         location: null,
+        contentType: null,
       );
       final out = await (await reading()).carryOutWebRequest(get('/a'));
       // The site answered, so what it answered is what was done.
@@ -655,7 +785,7 @@ void main() {
       final r = await ran(
         (await reading(maxBodyBytes: 10)).carryOutWebRequest(
           grantedWholeSite(
-            ProposedRequest.change(
+            ProposedRequest.changeWithNoBody(
               api,
               method: ChangingMethod.post,
               path: WebPath.parse('/a')!,
@@ -765,6 +895,7 @@ void main() {
           status: 200,
           body: Uint8List.fromList([0xef, 0xbb, 0xbf, ...utf8.encode(listing)]),
           location: null,
+          contentType: null,
         );
         final r = await ran(
           (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
@@ -1257,7 +1388,7 @@ void main() {
       );
       final out = await (await reading()).carryOutWebRequest(
         grantedWholeSite(
-          ProposedRequest.change(
+          ProposedRequest.changeWithNoBody(
             api,
             method: ChangingMethod.post,
             path: WebPath.parse('/a')!,
@@ -1302,6 +1433,7 @@ void main() {
         status: 200,
         body: Uint8List.fromList([0xff]),
         location: null,
+        contentType: null,
       );
       await (await reading()).carryOutWebRequest(
         get(
@@ -1593,7 +1725,7 @@ void main() {
         method: ChangingMethod.post,
         path: WebPath.parse(path)!,
         account: claude,
-        body: RequestBody('{}', ContentType.json),
+        body: TextRequestBody.of('{}', ContentType.json)!,
       ),
     );
 
