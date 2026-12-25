@@ -237,10 +237,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_folder_held_open
-      sha256: "1463eb08a41726082872c34a23413eb49716aec517a692e3425cdaf3ba2f75c6"
+      sha256: "46547cceb73c528a86c1195db3ab2233ae072862bc32e40cf8816e4966edb545"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.1.1"
   is_logbook:
     dependency: "direct dev"
     description:
