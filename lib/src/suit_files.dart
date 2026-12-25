@@ -1,3 +1,4 @@
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -195,6 +196,24 @@ final class SuitFiles {
   /// The folder every suit of [suit]'s agency has its [kind] folder in.
   Directory _agencyFolder(_SuitFolder kind, NumberedSuit suit) =>
       Directory('$root/is-${suit.agency.name}-${kind.name}');
+
+  /// Why no folder can be held open on this system, or null when one can:
+  /// the folder calls must be known here, and the kernel must show, on the
+  /// first folder opened ([probe], the system's temporary folder unless
+  /// given), that it confines an open beneath it. For a process to check as
+  /// it starts, so no action is the first to find out.
+  static String? whyNoFolderCanBeHeld({Directory? probe}) {
+    if (!kernelCallsKnownHere) {
+      return 'is_folder_held_open has no kernel calls for ${Abi.current()}';
+    }
+    final at = probe ?? Directory.systemTemp;
+    try {
+      OpenFolder.at(at).close();
+      return null;
+    } on FileSystemException catch (e) {
+      return 'no folder can be held open (${at.path}): ${_reason(e)}';
+    }
+  }
 
   /// [suit]'s fetched folder held open, for a request whose body is to be
   /// saved there. Whoever holds it releases it.

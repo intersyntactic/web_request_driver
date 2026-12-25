@@ -63,6 +63,15 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
+  test('says a folder can be held here, and why not when the one it '
+      'tries is missing', () {
+    expect(SuitFiles.whyNoFolderCanBeHeld(), isNull);
+    expect(
+      SuitFiles.whyNoFolderCanBeHeld(probe: Directory('${root.path}/absent')),
+      contains('no folder can be held open'),
+    );
+  });
+
   group('an agency\'s folder that can be passed through but not listed', () {
     // 0311 denies its owner a listing, as infra's root-owned 0711 folder
     // denies the drivers, while still letting them through to a suit's.
@@ -95,10 +104,7 @@ void main() {
       chmod('0755', builtRoot);
       File('${files().builtFolder(suit).path}/${id.hex}').writeAsBytesSync(b);
       chmod('0311', builtRoot);
-      expect(
-        await files().readBuilt(suit, id, mostBytes: 100),
-        isA<FileReadChecked>(),
-      );
+      expect(await read(id), isA<FileReadChecked>());
     });
   });
 

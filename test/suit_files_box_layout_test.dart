@@ -27,26 +27,22 @@ void main() {
       ? 'needs SUIT_FILES_BOX_ROOT: dart run tool/test_on_box_layout.dart'
       : false;
 
-  test(
-    'this user can pass through the agency folders but not list them',
-    () {
-      // Root can list anything: this fails rather than passing for the
-      // wrong reason when the test runs as root.
-      for (final kind in ['fetched', 'built']) {
-        expect(
-          () => Directory('$_boxRoot/is-ens-$kind').listSync(),
-          throwsA(isA<FileSystemException>()),
-          reason: 'is-ens-$kind must not be listable by this user',
-        );
-      }
-    },
-    skip: skip,
-  );
+  test('this user can pass through the agency folders but not list them', () {
+    // Root can list anything: this fails rather than passing for the
+    // wrong reason when the test runs as root.
+    for (final kind in ['fetched', 'built']) {
+      expect(
+        () => Directory('$_boxRoot/is-ens-$kind').listSync(),
+        throwsA(isA<FileSystemException>()),
+        reason: 'is-ens-$kind must not be listable by this user',
+      );
+    }
+  }, skip: skip);
 
   test('saves a fetched body in the suit\'s folder', () async {
     final held = switch (files.holdFetched(suit)) {
-      FetchedFolderNotHeld(:final why) => fail(why),
-      final FetchedFolder folder => folder,
+      FolderNotHeld(:final why) => fail(why),
+      FolderHeld(:final folder) => folder,
     };
     try {
       expect(
@@ -60,9 +56,17 @@ void main() {
 
   test('reads a built file from the suit\'s folder', () async {
     final id = ObjectId.of(utf8.encode('built'));
-    expect(
-      await files.readBuilt(suit, id, mostBytes: 100),
-      isA<FileReadChecked>(),
-    );
+    final held = switch (files.holdBuilt(suit)) {
+      FolderNotHeld(:final why) => fail(why),
+      FolderHeld(:final folder) => folder,
+    };
+    try {
+      expect(
+        await files.readBuilt(held, id, mostBytes: 100),
+        isA<FileReadChecked>(),
+      );
+    } finally {
+      held.release();
+    }
   }, skip: skip);
 }

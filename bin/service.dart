@@ -29,7 +29,8 @@
 ///
 /// Either way, systemd sets `CREDENTIALS_DIRECTORY` from `LoadCredential=`.
 ///
-/// Exits 78 when it cannot start as configured, or when the logbook refuses
+/// Exits 78 when it cannot start as configured, a suit's folder could not
+/// be held open on this system, or when the logbook refuses
 /// its serving entry or its subscription, which a restart would not change.
 /// Closes cleanly on SIGTERM or SIGINT, after what is in flight.
 library;
@@ -50,6 +51,7 @@ Future<void> main() async {
   // closes cleanly instead of killing the process.
   final stop = _stopSignal();
   final env = Platform.environment;
+  if (SuitFiles.whyNoFolderCanBeHeld() case final why?) _fail(why);
   final credentials =
       env['CREDENTIALS_DIRECTORY'] ?? _fail('CREDENTIALS_DIRECTORY is not set');
   final Map<Account, Credential> accounts;
