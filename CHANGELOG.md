@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.22.3
+
+- The suit folders a web action's requests use, fetched and built, are
+  held open before its take is sent (`PreparingDriverUnitTakeLoop` with
+  `HoldsWebActionFolders`), not when it is carried out. A take that lands
+  shows the trajectory was open after the folders were opened, so they
+  are its own. Before, a suit handed to the next trajectory between the
+  take and the open could have that trajectory's built file sent, or a
+  body saved into its folder.
+- A folder that can't be held refuses the action before its take: the
+  outcome is `NothingRan`, and nothing is sent.
+- `WebRequestSender.holdFoldersFor`, `holding` and `carryOutHolding`;
+  `carryOutWebRequest` holds a request's folders itself, for the socket.
+  `SuitFiles.holdBuilt` and `holdFor`; `readBuilt` takes a `BuiltFolder`;
+  `FolderHold`, `HeldSuitFolder` and `HeldSuitFolders` replace
+  `FetchedFolderHold`. `takeLoopOfAllowedWebActions` takes a
+  `WebRequestSender`.
+- On is_driver_unit_take_loop ^0.9.2.
+
 ## 0.22.2
 
 - An agency's fetched or built folder is opened only to pass through it

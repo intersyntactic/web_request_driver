@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart' show JsonValue;
-import 'package:is_action_vocabulary/is_action_vocabulary.dart' show Action;
+import 'package:is_action_vocabulary/is_action_vocabulary.dart'
+    show Action, FetchAction;
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
     show ActionProposedByAgentLoop, ProposalOfAction, ProposedForTheModelCall;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
@@ -21,6 +22,8 @@ import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart' show EntryId;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
+    show Agency, NumberedSuit;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -140,6 +143,8 @@ void main() {
   Future<ObjectId> allowed(
     Action<Object> action, {
     ResponseBodyRule keeps = const KeepsWholeBody(),
+    ({SavesBodyToFile consent, NumberedSuit suit})? saves,
+    ({SendsBuiltFile consent, NumberedSuit suit})? sends,
   }) async {
     final trajectory = await write(
       Kind.usersAssignedToTrajectory,
@@ -153,7 +158,13 @@ void main() {
       utf8.encode(action.proposal(at: ProposedForTheModelCall.at(0))),
       after: trajectory,
     );
-    final allow = decided(action, keeps: keeps, previous: trajectory);
+    final allow = decided(
+      action,
+      keeps: keeps,
+      previous: trajectory,
+      saves: saves,
+      sends: sends,
+    );
     expect(allow.proposed, EntryId.parse(proposal.hex));
     await write(Kind.flightDirectorDecisionOnAction, allow.body);
     return proposal;
@@ -161,15 +172,27 @@ void main() {
 
   /// Runs the take loop until the first outcome lands, and returns it read
   /// back with what the driver logged.
+  ///
+  /// [whenTaking] runs as the take is written, before it lands.
   Future<({EntryId proposed, JsonValue result, Entry outcome})> takeOne(
-    FakeSite site,
-  ) async {
+    FakeSite site, {
+    SuitFiles? files,
+    void Function()? whenTaking,
+    void Function(Uint8List bytes)? sentBytes,
+  }) async {
     final logged = <String>[];
     final takeLoop = takeLoopOfAllowedWebActions(
       entries: WebRequestTakeEntries(run, me, logged.add),
       subscribe: reader.subscribe,
-      write: writer.write,
-      web: WebRequestSender(accounts, http: callingFake(site)),
+      write: (kind, body, {previous}) {
+        if (kind == Kind.take) whenTaking?.call();
+        return writer.write(kind, body, previous: previous);
+      },
+      web: WebRequestSender(
+        accounts,
+        http: callingFake(site, sentBytes: sentBytes),
+        files: files,
+      ),
       onProblem: (p) => fail('$p'),
     );
     final running = takeLoop.run();
@@ -358,6 +381,114 @@ void main() {
       expect(stopped.done, isNull);
     },
   );
+
+  group('suit files, held from before the take', () {
+    final suit = NumberedSuit.of(Agency.parse('ens')!, 2)!;
+    final docx = ContentType.parse('application/octet-stream')!;
+    late Directory root;
+    late SuitFiles files;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('wdl_files_');
+      files = SuitFiles(root: root.path);
+      files.fetchedFolder(suit).createSync(recursive: true);
+      files.builtFolder(suit).createSync(recursive: true);
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    List<String> namesIn(Directory d) => [
+      for (final e in d.listSync()) e.uri.pathSegments.last,
+    ];
+
+    FetchAction toFile() =>
+        FetchAction(WebFetch.toFile(api, path: WebPath.parse('/doc')!));
+
+    final saves = (consent: SavesBodyToFile.upTo(1024)!, suit: suit);
+
+    test('saves a fetched body into the suit\'s folder', () async {
+      await allowed(toFile(), saves: saves);
+      final taken = await takeOne(
+        (method, url, headers, body, maxBytes) =>
+            answering(200, 'the document', method, url, headers),
+        files: files,
+      );
+      final out = toFile().outcomeFromJson(taken.result);
+      expect(out, isA<Ran<WebResponse>>());
+      expect(namesIn(files.fetchedFolder(suit)), [
+        ObjectId.of(utf8.encode('the document')).hex,
+      ]);
+    });
+
+    test('saves nothing into a fetched folder made again for the suit\'s '
+        'next trajectory as the take is written', () async {
+      await allowed(toFile(), saves: saves);
+      final fetched = files.fetchedFolder(suit);
+      final taken = await takeOne(
+        (method, url, headers, body, maxBytes) =>
+            answering(200, 'the last one\'s', method, url, headers),
+        files: files,
+        whenTaking: () => fetched
+          ..deleteSync(recursive: true)
+          ..createSync(),
+      );
+      final out = toFile().outcomeFromJson(taken.result);
+      expect(out, isA<StoppedPartway<WebResponse>>());
+      expect(namesIn(fetched), isEmpty);
+    });
+
+    test(
+      'sends nothing from a built folder made again for the suit\'s next '
+      'trajectory as the take is written, even a file that hashes right',
+      () async {
+        final bytes = utf8.encode('the next one\'s');
+        final id = ObjectId.of(bytes);
+        final put = webRequestsOf([
+          ProposedRequest.change(
+            api,
+            method: ChangingMethod.put,
+            path: WebPath.parse('/items/r.docx:/content')!,
+            body: BuiltFile(id, docx),
+          ),
+        ]);
+        await allowed(
+          put,
+          sends: (consent: SendsBuiltFile.upTo(1024)!, suit: suit),
+        );
+        final built = files.builtFolder(suit);
+        final sent = <Uint8List>[];
+        final taken = await takeOne(
+          (method, url, headers, body, maxBytes) =>
+              answering(201, '{}', method, url, headers),
+          files: files,
+          sentBytes: sent.add,
+          whenTaking: () {
+            built
+              ..deleteSync(recursive: true)
+              ..createSync();
+            File('${built.path}/${id.hex}').writeAsBytesSync(bytes);
+          },
+        );
+        expect(put.outcomeFromJson(taken.result), isA<NothingRan>());
+        expect(asked, isEmpty);
+        expect(sent, isEmpty);
+      },
+    );
+
+    test('refuses before its take, sending nothing, when the suit\'s folder '
+        'is not there', () async {
+      files.fetchedFolder(suit).deleteSync();
+      await allowed(toFile(), saves: saves);
+      final taken = await takeOne(
+        (method, url, headers, body, maxBytes) =>
+            answering(200, 'x', method, url, headers),
+        files: files,
+      );
+      final out = toFile().outcomeFromJson(taken.result);
+      expect(out, isA<NothingRan>());
+      expect((out as NothingRan).why, contains('fetched folder'));
+      expect(asked, isEmpty);
+    });
+  });
 }
 
 /// Whether [needle] appears anywhere in [haystack].

@@ -5,6 +5,8 @@ import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_folder_held_open/is_folder_held_open.dart';
 import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
     show NumberedSuit;
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show GrantedRequest;
 
 /// What came of saving a fetched body.
 sealed class FileSave {
@@ -48,30 +50,40 @@ final class FileNotRead extends FileRead {
 /// A suit's two folders, named as their paths spell them.
 enum _SuitFolder { fetched, built }
 
-/// What came of holding a suit's fetched folder open.
-sealed class FetchedFolderHold {
-  const FetchedFolderHold();
+/// What came of holding one of a suit's folders open.
+sealed class FolderHold<F extends HeldSuitFolder> {
+  const FolderHold();
 }
 
-/// A suit's fetched folder, held open from before its fetch is sent until
-/// [release]. A save goes into this folder by its open descriptor, never by
-/// its path: once the folder is removed, as it is when the suit stops, a
-/// save fails, even after a new folder is made under the same path for the
-/// suit's next trajectory.
-final class FetchedFolder extends FetchedFolderHold {
-  FetchedFolder._(this.suit, this._held, this._path);
+/// [folder], held.
+final class FolderHeld<F extends HeldSuitFolder> extends FolderHold<F> {
+  const FolderHeld(this.folder);
+
+  final F folder;
+}
+
+/// No folder held, and [why].
+final class FolderNotHeld<F extends HeldSuitFolder> extends FolderHold<F> {
+  const FolderNotHeld(this.why);
+
+  final String why;
+}
+
+/// One of a suit's folders, held open from before the request that uses it
+/// is taken until [release]. Its files are reached by its open descriptor,
+/// never by its path: once the folder is removed, as it is when the suit
+/// stops, a use fails, even after a new folder is made under the same path
+/// for the suit's next trajectory.
+sealed class HeldSuitFolder {
+  HeldSuitFolder._(this.suit, this._held);
 
   final NumberedSuit suit;
   final OpenFolder _held;
 
-  /// Where the folder was when it was opened; read only to count what the
-  /// suit holds.
-  final Directory _path;
-
   var _released = false;
 
-  /// Closes the folder; a save after this fails. Only the first call
-  /// closes it, since a closed descriptor's number can be another file's.
+  /// Closes the folder; a use after this fails. Only the first call closes
+  /// it, since a closed descriptor's number can be another file's.
   void release() {
     if (_released) return;
     _released = true;
@@ -79,11 +91,65 @@ final class FetchedFolder extends FetchedFolderHold {
   }
 }
 
-/// No folder held, and [why].
-final class FetchedFolderNotHeld extends FetchedFolderHold {
-  const FetchedFolderNotHeld(this.why);
+/// A suit's fetched folder, which fetched bodies are saved into.
+final class FetchedFolder extends HeldSuitFolder {
+  FetchedFolder._(super.suit, super.held, this._path) : super._();
+
+  /// Where the folder was when it was opened; read only to count what the
+  /// suit holds.
+  final Directory _path;
+}
+
+/// A suit's built folder, which built files are sent from.
+final class BuiltFolder extends HeldSuitFolder {
+  BuiltFolder._(super.suit, super.held) : super._();
+}
+
+/// What came of holding the folders some requests use.
+sealed class FoldersHold {
+  const FoldersHold();
+}
+
+/// [folders], held.
+final class FoldersHeld extends FoldersHold {
+  const FoldersHeld(this.folders);
+
+  final HeldSuitFolders folders;
+}
+
+/// None held, and [why].
+final class FoldersNotHeld extends FoldersHold {
+  const FoldersNotHeld(this.why);
 
   final String why;
+}
+
+/// The suit folders one web action's requests save into and send from,
+/// each held open, at most one per suit and kind.
+final class HeldSuitFolders {
+  HeldSuitFolders._(this._fetched, this._built);
+
+  /// Holds no folder, for requests that use none.
+  HeldSuitFolders.none() : _fetched = const {}, _built = const {};
+
+  final Map<NumberedSuit, FetchedFolder> _fetched;
+  final Map<NumberedSuit, BuiltFolder> _built;
+
+  /// [suit]'s fetched folder, when it is held.
+  FetchedFolder? fetchedFor(NumberedSuit suit) => _fetched[suit];
+
+  /// [suit]'s built folder, when it is held.
+  BuiltFolder? builtFor(NumberedSuit suit) => _built[suit];
+
+  /// Releases every folder held.
+  void release() {
+    for (final f in _fetched.values) {
+      f.release();
+    }
+    for (final f in _built.values) {
+      f.release();
+    }
+  }
 }
 
 /// A suit's two folders of files: the bodies this driver fetched for the
@@ -130,20 +196,69 @@ final class SuitFiles {
   Directory _agencyFolder(_SuitFolder kind, NumberedSuit suit) =>
       Directory('$root/is-${suit.agency.name}-${kind.name}');
 
-  /// [suit]'s fetched folder held open, for a fetch about to be sent whose
-  /// body is to be saved there. Whoever holds it releases it.
-  FetchedFolderHold holdFetched(NumberedSuit suit) {
+  /// [suit]'s fetched folder held open, for a request whose body is to be
+  /// saved there. Whoever holds it releases it.
+  FolderHold<FetchedFolder> holdFetched(NumberedSuit suit) {
     try {
-      return FetchedFolder._(
-        suit,
-        _openSuitFolder(_SuitFolder.fetched, suit),
-        fetchedFolder(suit),
+      return FolderHeld(
+        FetchedFolder._(
+          suit,
+          _openSuitFolder(_SuitFolder.fetched, suit),
+          fetchedFolder(suit),
+        ),
       );
     } on FileSystemException catch (e) {
-      return FetchedFolderNotHeld(
+      return FolderNotHeld(
         "$suit's fetched folder could not be opened: ${_reason(e)}",
       );
     }
+  }
+
+  /// [suit]'s built folder held open, for a request that sends a file from
+  /// there. Whoever holds it releases it.
+  FolderHold<BuiltFolder> holdBuilt(NumberedSuit suit) {
+    try {
+      return FolderHeld(
+        BuiltFolder._(suit, _openSuitFolder(_SuitFolder.built, suit)),
+      );
+    } on FileSystemException catch (e) {
+      return FolderNotHeld(
+        "$suit's built folder could not be opened: ${_reason(e)}",
+      );
+    }
+  }
+
+  /// Every folder [requests] save into or send from, held open; none when
+  /// one can't be, those already held released.
+  FoldersHold holdFor(Iterable<GrantedRequest> requests) {
+    final fetched = <NumberedSuit, FetchedFolder>{};
+    final built = <NumberedSuit, BuiltFolder>{};
+    FoldersHold notHeld(String why) {
+      HeldSuitFolders._(fetched, built).release();
+      return FoldersNotHeld(why);
+    }
+
+    for (final request in requests) {
+      if (request.savesToFile case final saves?
+          when !fetched.containsKey(saves.suit)) {
+        switch (holdFetched(saves.suit)) {
+          case FolderHeld(:final folder):
+            fetched[saves.suit] = folder;
+          case FolderNotHeld(:final why):
+            return notHeld(why);
+        }
+      }
+      if (request.sendsBuiltFile case final sends?
+          when !built.containsKey(sends.suit)) {
+        switch (holdBuilt(sends.suit)) {
+          case FolderHeld(:final folder):
+            built[sends.suit] = folder;
+          case FolderNotHeld(:final why):
+            return notHeld(why);
+        }
+      }
+    }
+    return FoldersHeld(HeldSuitFolders._(fetched, built));
   }
 
   /// Saves [bytes] in [folder], named by their sha256: first under a name
@@ -211,28 +326,23 @@ final class SuitFiles {
     }
   }
 
-  /// [suit]'s built file [id], read whole and at most [mostBytes] long,
-  /// and only when its bytes hash to [id]. A link or a folder under that
-  /// name is refused, as is a missing folder.
+  /// The built file [id] in [folder], read whole and at most [mostBytes]
+  /// long, and only when its bytes hash to [id]. A link or a folder under
+  /// that name is refused.
   Future<FileRead> readBuilt(
-    NumberedSuit suit,
+    BuiltFolder folder,
     ObjectId id, {
     required int mostBytes,
   }) async {
-    final OpenFolder folder;
-    try {
-      folder = _openSuitFolder(_SuitFolder.built, suit);
-    } on FileSystemException catch (e) {
-      return FileNotRead(
-        "$suit's built folder could not be opened: ${_reason(e)}",
-      );
+    if (folder._released) {
+      return const FileNotRead('the built folder was already released');
     }
     final Uint8List bytes;
     try {
       // Never through a link, and a named pipe opens without waiting. A
       // folder fails to read; anything else gives only bytes that must
       // still hash to the name.
-      final file = folder.fileHere(_nameOf(id), forWriting: false);
+      final file = folder._held.fileHere(_nameOf(id), forWriting: false);
       try {
         // One byte past the limit tells a file over it from one at it.
         bytes = file.readUpTo(mostBytes + 1);
@@ -243,8 +353,6 @@ final class SuitFiles {
       return FileNotRead('no built file ${id.hex}');
     } on FileSystemException catch (e) {
       return FileNotRead('could not read ${id.hex}: ${_reason(e)}');
-    } finally {
-      folder.close();
     }
     if (bytes.length > mostBytes) {
       return FileNotRead('built file ${id.hex} is over $mostBytes bytes');

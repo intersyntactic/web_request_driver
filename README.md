@@ -147,28 +147,37 @@ opens one only to pass through to the suit's folder inside, never to read
 it. `dart run tool/test_on_box_layout.dart` tests that layout as the
 driver's own user.
 
+A suit's number is handed to the next trajectory within seconds of a
+close, and infra then makes its folders again under the same paths. So
+the folders a request uses are held open before the driver takes it from
+the logbook, and its files are reached only through them, never by path.
+The logbook refuses a take once the allow's trajectory has closed, and a
+closed trajectory stays closed, so a take that lands shows the folders
+held are that trajectory's own. A folder that can't be held is a refusal:
+the take is written, its outcome `NothingRan`, and nothing is sent. A
+request carried out over the socket, which has no take, holds its folders
+from before anything is sent.
+
 ### Saving a fetched body
 
-A grant to save a body to a file (`GrantedRequest.savingToFile`) holds the
-suit's fetched folder open before anything is sent, fetches like any GET,
-then writes a 2xx body to `<sha256>` in the suit's fetched
-folder: to a new temporary file first, synced, made 0440, then renamed, so
+A grant to save a body to a file (`GrantedRequest.savingToFile`) fetches
+like any GET, then writes a 2xx body to `<sha256>` in the suit's fetched
+folder held for it: to a new temporary file first, synced, made 0440, then renamed, so
 a file under a sha256 name is always whole. The response names the file by
 its sha256, size and media type (`savedFile`: `type/subtype` only, never the
 site's parameters), never the bytes or where they are. A body over the
 grant's cap or the driver's own, or one that would take the suit's fetched
 files past 256 MiB, is not saved, and the outcome is `StoppedPartway`: the
 fetch was done. Saves for one suit run one at a time, so concurrent saves
-can't all pass the limit. The file is written into the folder held open,
-never by its path: when the suit stops mid-fetch and a new folder is made
-under the same path for its next trajectory, the save fails
-(`StoppedPartway`) and the new folder stays empty. A folder missing or a
-link before the fetch is `NothingRan`, with nothing sent.
+can't all pass the limit. When the suit stops mid-fetch and a new folder is
+made under the same path for its next trajectory, the save fails
+(`StoppedPartway`) and the new folder stays empty.
 
 ### Sending a built file
 
 A request whose body is a `BuiltFile` reads `<sha256>` from the suit's
-built folder under a grant to send it (`GrantedRequest.sendingBuiltFile`).
+built folder held for it, under a grant to send it
+(`GrantedRequest.sendingBuiltFile`).
 The file is opened inside the folder without following a link, then read
 whole, and refused when it is a link or a folder, is over the grant's cap,
 or doesn't hash to its name, and only then sent: the bytes
