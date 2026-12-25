@@ -147,10 +147,11 @@ opens one only to pass through to the suit's folder inside, never to read
 it. `dart run tool/test_on_box_layout.dart` tests that layout as the
 driver's own user.
 
-A suit's number is handed to the next trajectory within seconds of a
-close, and infra then makes its folders again under the same paths. So
-the folders a request uses are held open before the driver takes it from
-the logbook, and its files are reached only through them, never by path.
+When a trajectory closes, its suit is stopped, which removes its folders,
+and the suit's number can go to the next trajectory within seconds, whose
+start makes new folders under the same paths. So the folders a request
+uses are held open before the driver takes it from the logbook, and its
+files are reached only through them, never by path.
 The logbook refuses a take once the allow's trajectory has closed, and a
 closed trajectory stays closed, so a take that lands shows the folders
 held are that trajectory's own. A folder that can't be held is a refusal:
