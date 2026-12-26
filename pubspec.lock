@@ -197,10 +197,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_driver_unit_take_loop
-      sha256: "64594673ea6e2e374a5bce8365e85c1b0ebc42cc5914375061f74d0b5cc436e7"
+      sha256: "233e11153f5dd9be6695dcb0f23d2d2b935a0308cfeb8c51f56b1cfdaa89f3ce"
       url: "https://pub.dev"
     source: hosted
-    version: "0.9.1"
+    version: "0.9.2"
   is_driver_version_check:
     dependency: "direct main"
     description:

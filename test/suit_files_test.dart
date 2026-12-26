@@ -18,9 +18,30 @@ void main() {
       SuitFiles(root: root.path, mostBytesFetchedPerSuit: mostBytes);
 
   FetchedFolder hold(SuitFiles store) => switch (store.holdFetched(suit)) {
-    final FetchedFolder held => held,
-    FetchedFolderNotHeld(:final why) => fail(why),
+    FolderHeld(:final folder) => folder,
+    FolderNotHeld(:final why) => fail(why),
   };
+
+  /// The built file [id] of [of] (this test's suit unless given), read
+  /// through a hold taken and released around it; a folder that can't be
+  /// held is read as nothing.
+  Future<FileRead> read(
+    ObjectId id, {
+    int mostBytes = 100,
+    NumberedSuit? of,
+  }) async {
+    final store = files();
+    switch (store.holdBuilt(of ?? suit)) {
+      case FolderNotHeld(:final why):
+        return FileNotRead(why);
+      case FolderHeld(:final folder):
+        try {
+          return await store.readBuilt(folder, id, mostBytes: mostBytes);
+        } finally {
+          folder.release();
+        }
+    }
+  }
 
   /// [content] saved through a hold taken and released around it.
   Future<FileSave> save(String content, {SuitFiles? store}) async {
@@ -41,6 +62,15 @@ void main() {
     root = Directory.systemTemp.createTempSync('suit_files_');
   });
   tearDown(() => root.deleteSync(recursive: true));
+
+  test('says a folder can be held here, and why not when the one it '
+      'tries is missing', () {
+    expect(SuitFiles.whyNoFolderCanBeHeld(), isNull);
+    expect(
+      SuitFiles.whyNoFolderCanBeHeld(probe: Directory('${root.path}/absent')),
+      contains('no folder can be held open'),
+    );
+  });
 
   group('an agency\'s folder that can be passed through but not listed', () {
     // 0311 denies its owner a listing, as infra's root-owned 0711 folder
@@ -74,10 +104,7 @@ void main() {
       chmod('0755', builtRoot);
       File('${files().builtFolder(suit).path}/${id.hex}').writeAsBytesSync(b);
       chmod('0311', builtRoot);
-      expect(
-        await files().readBuilt(suit, id, mostBytes: 100),
-        isA<FileReadChecked>(),
-      );
+      expect(await read(id), isA<FileReadChecked>());
     });
   });
 
@@ -113,7 +140,7 @@ void main() {
 
     test('holds nothing when the folder is not there, and makes none', () {
       fetched.deleteSync();
-      expect(files().holdFetched(suit), isA<FetchedFolderNotHeld>());
+      expect(files().holdFetched(suit), isA<FolderNotHeld<FetchedFolder>>());
       expect(fetched.existsSync(), isFalse);
     });
 
@@ -121,7 +148,7 @@ void main() {
       final elsewhere = Directory('${root.path}/elsewhere')..createSync();
       fetched.deleteSync();
       Link(fetched.path).createSync(elsewhere.path);
-      expect(files().holdFetched(suit), isA<FetchedFolderNotHeld>());
+      expect(files().holdFetched(suit), isA<FolderNotHeld<FetchedFolder>>());
       expect(elsewhere.listSync(), isEmpty);
     });
 
@@ -149,8 +176,8 @@ void main() {
       final otherFolder = store.fetchedFolder(other)
         ..createSync(recursive: true);
       final reopened = switch (store.holdFetched(other)) {
-        final FetchedFolder f => f,
-        FetchedFolderNotHeld(:final why) => fail(why),
+        FolderHeld(:final folder) => folder,
+        FolderNotHeld(:final why) => fail(why),
       };
       final saved = await saving;
       reopened.release();
@@ -203,31 +230,22 @@ void main() {
 
     test('gives the bytes when they hash to the name', () async {
       final id = put('a built document');
-      final read = await files().readBuilt(suit, id, mostBytes: 100);
-      expect(read, isA<FileReadChecked>());
-      expect((read as FileReadChecked).bytes, bytes('a built document'));
+      final got = await read(id, mostBytes: 100);
+      expect(got, isA<FileReadChecked>());
+      expect((got as FileReadChecked).bytes, bytes('a built document'));
     });
 
     test('refuses bytes that do not hash to the name', () async {
       final id = put('swapped', as: ObjectId.of(bytes('original')).hex);
-      expect(
-        await files().readBuilt(suit, id, mostBytes: 100),
-        isA<FileNotRead>(),
-      );
+      expect(await read(id, mostBytes: 100), isA<FileNotRead>());
     });
 
     test(
       'refuses a file over the grant\'s limit, and takes one at it',
       () async {
         final id = put('12345');
-        expect(
-          await files().readBuilt(suit, id, mostBytes: 4),
-          isA<FileNotRead>(),
-        );
-        expect(
-          await files().readBuilt(suit, id, mostBytes: 5),
-          isA<FileReadChecked>(),
-        );
+        expect(await read(id, mostBytes: 4), isA<FileNotRead>());
+        expect(await read(id, mostBytes: 5), isA<FileReadChecked>());
       },
     );
 
@@ -236,30 +254,48 @@ void main() {
       final id = ObjectId.of(b);
       final target = File('${root.path}/target')..writeAsBytesSync(b);
       Link('${built.path}/${id.hex}').createSync(target.path);
-      expect(
-        await files().readBuilt(suit, id, mostBytes: 100),
-        isA<FileNotRead>(),
-      );
+      expect(await read(id, mostBytes: 100), isA<FileNotRead>());
     });
 
     test('refuses a folder under the file\'s name', () async {
       final id = ObjectId.of(bytes('a folder'));
       Directory('${built.path}/${id.hex}').createSync();
-      expect(
-        await files().readBuilt(suit, id, mostBytes: 100),
-        isA<FileNotRead>(),
-      );
+      expect(await read(id, mostBytes: 100), isA<FileNotRead>());
     });
 
     test('refuses a missing file, and a missing folder', () async {
       final id = ObjectId.of(bytes('absent'));
-      expect(
-        await files().readBuilt(suit, id, mostBytes: 100),
-        isA<FileNotRead>(),
-      );
+      expect(await read(id, mostBytes: 100), isA<FileNotRead>());
       built.deleteSync();
+      expect(await read(id, mostBytes: 100), isA<FileNotRead>());
+    });
+
+    test('reads nothing from a folder made again under the same path while '
+        'held, even a file that hashes right', () async {
+      final store = files();
+      final held = switch (store.holdBuilt(suit)) {
+        FolderHeld(:final folder) => folder,
+        FolderNotHeld(:final why) => fail(why),
+      };
+      built
+        ..deleteSync()
+        ..createSync();
+      final id = put('the next trajectory\'s');
+      final got = await store.readBuilt(held, id, mostBytes: 100);
+      held.release();
+      expect(got, isA<FileNotRead>());
+    });
+
+    test('reads nothing once released', () async {
+      final id = put('released');
+      final store = files();
+      final held = switch (store.holdBuilt(suit)) {
+        FolderHeld(:final folder) => folder,
+        FolderNotHeld(:final why) => fail(why),
+      };
+      held.release();
       expect(
-        await files().readBuilt(suit, id, mostBytes: 100),
+        await store.readBuilt(held, id, mostBytes: 100),
         isA<FileNotRead>(),
       );
     });
@@ -267,10 +303,7 @@ void main() {
     test('never reads another suit\'s folder', () async {
       final id = put('suit 2 only');
       files().builtFolder(other).createSync(recursive: true);
-      expect(
-        await files().readBuilt(other, id, mostBytes: 100),
-        isA<FileNotRead>(),
-      );
+      expect(await read(id, mostBytes: 100, of: other), isA<FileNotRead>());
     });
   });
 }

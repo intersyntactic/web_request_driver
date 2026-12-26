@@ -69,49 +69,75 @@ final class WebRequestSender implements CarriesOutWebRequests {
   /// asks for one token, not many; gone once it completes, however it does.
   final _fetching = <Account, Future<_Token>>{};
 
+  /// [request] with the suit folders it uses held for it alone: opened
+  /// before anything is sent, released once it is done. A caller that takes
+  /// the request from the logbook holds them before its take instead
+  /// ([holdFoldersFor], [holding]).
   @override
-  Future<Outcome<WebResponse>> carryOutWebRequest(GrantedRequest request) =>
-      _carryOutAnswering(request);
+  Future<Outcome<WebResponse>> carryOutWebRequest(
+    GrantedRequest request,
+  ) async {
+    switch (holdFoldersFor([request])) {
+      case FoldersNotHeld(:final why):
+        return NothingRan(why);
+      case FoldersHeld(:final folders):
+        try {
+          return await carryOutHolding(request, folders);
+        } finally {
+          folders.release();
+        }
+    }
+  }
 
-  /// [_carryOut], or for an error it did not foresee, a stop whose effect
-  /// is unknown. Only the error's type is logged: its message can hold a
-  /// header's value, the account's among them.
+  /// Every suit folder [requests] save into or send from, held open.
+  FoldersHold holdFoldersFor(Iterable<GrantedRequest> requests) =>
+      _files.holdFor(requests);
+
+  /// Carries out each request given it with [folders], which stay held:
+  /// whoever held them releases them.
+  CarriesOutWebRequests holding(HeldSuitFolders folders) =>
+      _CarriesOutHolding(this, folders);
+
+  /// [granted] carried out with [folders], held by the caller and left held.
+  /// Its body is saved into, or its built file read from, the folder held
+  /// for the grant's suit, so a folder removed and made again under the
+  /// same path since it was held is never the one used. A folder it needs
+  /// that isn't held is a refusal.
   ///
-  /// A body to be saved has its suit's fetched folder held open before
-  /// anything is sent, so a folder removed and made again for the suit's
-  /// next trajectory while the request runs never receives it. The folder
-  /// held is the one there when the request starts.
-  Future<Outcome<WebResponse>> _carryOutAnswering(
+  /// For an error it did not foresee, a stop whose effect is unknown. Only
+  /// the error's type is logged: its message can hold a header's value, the
+  /// account's among them.
+  Future<Outcome<WebResponse>> carryOutHolding(
     GrantedRequest granted,
+    HeldSuitFolders folders,
   ) async {
     final _Saves? saves;
     switch (granted.savesToFile) {
       case null:
         saves = null;
       case final grant:
-        switch (_files.holdFetched(grant.suit)) {
-          case FetchedFolderNotHeld(:final why):
-            return NothingRan(why);
-          case final FetchedFolder folder:
+        switch (folders.fetchedFor(grant.suit)) {
+          case null:
+            return NothingRan("${grant.suit}'s fetched folder is not held");
+          case final folder:
             saves = (grant: grant, folder: folder);
         }
     }
     try {
-      return await _carryOut(granted, saves);
+      return await _carryOut(granted, saves, folders);
     } on Object catch (e, stack) {
       _log('failed carrying out a request: ${e.runtimeType}\n$stack');
       return StoppedPartway(
         why: 'the driver failed: ${e.runtimeType}',
         done: null,
       );
-    } finally {
-      saves?.folder.release();
     }
   }
 
   Future<Outcome<WebResponse>> _carryOut(
     GrantedRequest granted,
     _Saves? saves,
+    HeldSuitFolders folders,
   ) async {
     final request = granted.proposed;
     final SentBody? body;
@@ -128,8 +154,12 @@ final class WebRequestSender implements CarriesOutWebRequests {
         if (send == null) {
           return const NothingRan('a built file with no grant to send it');
         }
+        final from = folders.builtFor(send.suit);
+        if (from == null) {
+          return NothingRan("${send.suit}'s built folder is not held");
+        }
         switch (await _files.readBuilt(
-          send.suit,
+          from,
           sha256,
           mostBytes: send.consent.mostBytes,
         )) {
@@ -686,3 +716,15 @@ void Function(String line) neverThrowing(void Function(String line) log) =>
 
 /// A grant to save a body, and its suit's fetched folder, held open.
 typedef _Saves = ({GrantedFileSave grant, FetchedFolder folder});
+
+/// [sender] carrying out every request with [folders].
+final class _CarriesOutHolding implements CarriesOutWebRequests {
+  const _CarriesOutHolding(this.sender, this.folders);
+
+  final WebRequestSender sender;
+  final HeldSuitFolders folders;
+
+  @override
+  Future<Outcome<WebResponse>> carryOutWebRequest(GrantedRequest request) =>
+      sender.carryOutHolding(request, folders);
+}

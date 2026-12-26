@@ -13,7 +13,8 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart' show EntryId;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
-import 'web_request_sender.dart' show neverThrowing;
+import 'suit_files.dart';
+import 'web_request_sender.dart' show WebRequestSender, neverThrowing;
 
 /// A web action the flight director allowed the web driver, as its
 /// decision entry holds it: exactly the granted requests, each bound to its
@@ -26,6 +27,9 @@ sealed class WebActionToTake {
 
   /// Sends this action's requests through [web].
   Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web);
+
+  /// Every request this action may send.
+  List<GrantedRequest> get requests;
 
   /// [entry] read as a web action allowed to the web driver. Null when it
   /// is not a decision, is a deny, or is an allow to another driver, all of
@@ -84,6 +88,9 @@ final class FetchToTake extends WebActionToTake {
   final GrantedRequest request;
 
   @override
+  List<GrantedRequest> get requests => [request];
+
+  @override
   Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web) async =>
       _mapped(await web.carryOutWebRequest(request), Fetched.new);
 }
@@ -93,6 +100,7 @@ final class WebRequestsToTake extends WebActionToTake {
   WebRequestsToTake(super.proposed, List<GrantedRequest> requests)
     : requests = List.unmodifiable(requests);
 
+  @override
   final List<GrantedRequest> requests;
 
   @override
@@ -107,6 +115,9 @@ final class PostToTake extends WebActionToTake {
   const PostToTake(super.proposed, this.granted);
 
   final GrantToPostAsWebRequests granted;
+
+  @override
+  List<GrantedRequest> get requests => granted.requests;
 
   @override
   Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web) async =>
@@ -348,18 +359,50 @@ Object? recordable<O extends Object>(
   }
 }
 
+/// Holds the suit folders a web action's requests use before its take is
+/// sent. The logbook refuses a take once the allow's trajectory has closed,
+/// and a closed trajectory stays closed, so a take that lands shows the
+/// folders held are the trajectory's own, not ones made again under the
+/// same paths for its suit's next trajectory. A folder that can't be held
+/// is a refusal.
+final class HoldsWebActionFolders
+    implements PreparesTakes<WebActionToTake, HeldSuitFolders> {
+  const HoldsWebActionFolders(this.web);
+
+  final WebRequestSender web;
+
+  @override
+  Future<Preparation<HeldSuitFolders>> prepare(WebActionToTake action) async =>
+      switch (web.holdFoldersFor(action.requests)) {
+        FoldersHeld(:final folders) => Ready(folders),
+        FoldersNotHeld(:final why) => Refuse(why),
+      };
+
+  @override
+  Future<void> release(HeldSuitFolders prepared) async => prepared.release();
+}
+
 /// The take loop that carries out every web action the flight director
-/// allows the web driver, through [web].
-DriverUnitTakeLoop<WebActionToTake, WebOutput> takeLoopOfAllowedWebActions({
+/// allows the web driver, through [web], with the folders each action uses
+/// held from before its take ([HoldsWebActionFolders]).
+PreparingDriverUnitTakeLoop<WebActionToTake, WebOutput, HeldSuitFolders>
+takeLoopOfAllowedWebActions({
   required WebRequestTakeEntries entries,
   required SubscribesToEntries subscribe,
   required WritesEntry write,
-  required CarriesOutWebRequests web,
+  required WebRequestSender web,
   void Function(TakeLoopProblem problem) onProblem = writeProblemToStderr,
-}) => DriverUnitTakeLoop(
+}) => PreparingDriverUnitTakeLoop(
   entries: entries,
   subscribe: subscribe,
   write: write,
-  perform: (action) => action.carryOut(web),
+  preparer: HoldsWebActionFolders(web),
+  perform: (action, taken) => switch (taken) {
+    ThisProcessTook(:final prepared) => action.carryOut(web.holding(prepared)),
+    // The loop reruns only what reads, and no web action is taken as one.
+    EarlierProcessTook() => throw StateError(
+      'the web driver reruns no action another process took',
+    ),
+  },
   onProblem: onProblem,
 );
