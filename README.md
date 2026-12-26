@@ -142,7 +142,10 @@ The suit is the one the grant names (`GrantedFileSave.suit`,
 `GrantedFileSend.suit`), which the flight director takes from the
 trajectory's assignment, so one trajectory's request never touches
 another's files. The driver never makes or removes a folder: a missing one
-is a refusal.
+is a refusal. Infra's agency folders are root's and 0711, so the driver
+opens one only to pass through to the suit's folder inside, never to read
+it. `dart run tool/test_on_box_layout.dart` tests that layout as the
+driver's own user.
 
 ### Saving a fetched body
 

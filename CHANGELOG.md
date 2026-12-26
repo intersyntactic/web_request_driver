@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.2
+
+- An agency's fetched or built folder is opened only to pass through it
+  (`FolderHeldOpen.passThrough`), then the suit's folder inside it as
+  before. Infra mounts the agency folder root's and 0711, so opening it
+  to read failed with "Permission denied", and 0.22.1 refused every save
+  and every built file.
+- `dart run tool/test_on_box_layout.dart` runs the suit-file tests as the
+  web driver's own user against infra's owners and modes in a
+  linux/arm64 container.
+- On is_folder_held_open ^0.2.0.
+
 ## 0.22.1
 
 - A body to be saved has its suit's fetched folder held open from before
