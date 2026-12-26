@@ -198,10 +198,14 @@ final class SuitFiles {
       Directory('$root/is-${suit.agency.name}-${kind.name}');
 
   /// Why no folder can be held open on this system, or null when one can:
-  /// the folder calls must be known here, and the kernel must show, on the
-  /// first folder opened ([probe], the system's temporary folder unless
-  /// given), that it confines an open beneath it. For a process to check as
-  /// it starts, so no action is the first to find out.
+  /// the folder calls must be known here, and the first folder opened
+  /// ([probe], the system's temporary folder unless given) must open. For a
+  /// process to check as it starts, so no action is the first to find out.
+  ///
+  /// That first open also has the kernel show it confines an open beneath a
+  /// folder; a kernel that doesn't (a macOS older than
+  /// `O_RESOLVE_BENEATH`, never Linux) throws [UnsupportedError], an Error,
+  /// which is left to end the process.
   static String? whyNoFolderCanBeHeld({Directory? probe}) {
     if (!kernelCallsKnownHere) {
       return 'is_folder_held_open has no kernel calls for ${Abi.current()}';
