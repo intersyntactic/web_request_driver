@@ -196,11 +196,10 @@ packages:
   is_driver_unit_take_loop:
     dependency: "direct main"
     description:
-      path: "."
-      ref: "21e620d"
-      resolved-ref: "21e620ddc5bc858c943e39e70087bbefe63766b8"
-      url: "https://github.com/intersyntactic/driver_unit_take_loop.git"
-    source: git
+      name: is_driver_unit_take_loop
+      sha256: "233e11153f5dd9be6695dcb0f23d2d2b935a0308cfeb8c51f56b1cfdaa89f3ce"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.9.2"
   is_driver_version_check:
     dependency: "direct main"
