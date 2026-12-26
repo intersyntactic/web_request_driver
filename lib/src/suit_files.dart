@@ -262,7 +262,9 @@ final class SuitFiles {
     if (name == null) {
       throw FileSystemException('not a folder name', suit.name);
     }
-    final agency = OpenFolder.at(_agencyFolder(kind, suit));
+    // Infra's agency folder is root's and 0711: anyone may pass through it
+    // to a suit's folder, but no one else may list it.
+    final agency = FolderHeldOpen.passThrough(_agencyFolder(kind, suit));
     try {
       return agency.folderHere(name);
     } finally {
