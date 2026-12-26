@@ -42,6 +42,45 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
+  group('an agency\'s folder that can be passed through but not listed', () {
+    // 0311 denies its owner a listing, as infra's root-owned 0711 folder
+    // denies the drivers, while still letting them through to a suit's.
+    void chmod(String mode, Directory d) =>
+        expect(Process.runSync('chmod', [mode, d.path]).exitCode, 0);
+
+    late Directory fetchedRoot;
+    late Directory builtRoot;
+    setUp(() {
+      final store = files();
+      store.fetchedFolder(suit).createSync(recursive: true);
+      store.builtFolder(suit).createSync(recursive: true);
+      fetchedRoot = store.fetchedFolder(suit).parent;
+      builtRoot = store.builtFolder(suit).parent;
+      chmod('0311', fetchedRoot);
+      chmod('0311', builtRoot);
+    });
+    tearDown(() {
+      chmod('0755', fetchedRoot);
+      chmod('0755', builtRoot);
+    });
+
+    test('still lets a body be saved in the suit\'s folder', () async {
+      expect(await save('through'), isA<FileSaved>());
+    });
+
+    test('still lets a built file be read from the suit\'s folder', () async {
+      final b = bytes('built through');
+      final id = ObjectId.of(b);
+      chmod('0755', builtRoot);
+      File('${files().builtFolder(suit).path}/${id.hex}').writeAsBytesSync(b);
+      chmod('0311', builtRoot);
+      expect(
+        await files().readBuilt(suit, id, mostBytes: 100),
+        isA<FileReadChecked>(),
+      );
+    });
+  });
+
   group('saving a fetched body', () {
     late Directory fetched;
     setUp(
