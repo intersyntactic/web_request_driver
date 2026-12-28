@@ -213,6 +213,49 @@ void main() {
       expect(logged.single, contains('unreadable'));
     });
 
+    group('an allowed fetch is not taken, and is logged,', () {
+      final whole = utf8.decode(decided(fetchOf(api)).body);
+
+      /// The allow with [from], which it holds once, written as [to].
+      Uint8List changed(String from, String to) {
+        expect(from.allMatches(whole), hasLength(1), reason: whole);
+        return utf8.encode(whole.replaceFirst(from, to));
+      }
+
+      void refuses(String what, String why, Uint8List Function() body) =>
+          test(what, () {
+            expect(read(decisionEntry(body())), isNull);
+            expect(logged.single, contains(why));
+            expect(logged.single, isNot(contains('stolen')));
+          });
+
+      test('unless it is as the flight director wrote it', () {
+        expect(read(decisionEntry(utf8.encode(whole))), isA<FetchToTake>());
+      });
+      refuses(
+        'when its request names headers',
+        'fetch.request: not limited to the fields its decoder reads',
+        () => changed(
+          '"origin":',
+          '"headers":{"authorization":"Bearer stolen"},"origin":',
+        ),
+      );
+      refuses(
+        'when it has no redirect rule',
+        'fetch.redirects: not present',
+        () => changed('"redirects":{"rule":"none"},', ''),
+      );
+      refuses(
+        'when it has no body rule',
+        'fetch.keeps: not present',
+        () => changed('"keeps":{"rule":"wholeBody"},', ''),
+      );
+      refuses('when it is not UTF-8', 'not UTF-8', () {
+        final bytes = utf8.encode(whole);
+        return bytes..[whole.indexOf('api.example')] = 0xff;
+      });
+    });
+
     test('an entry of another kind is not a decision', () {
       expect(read(entryOf(Kind.take, utf8.encode('x'))), isNull);
       expect(logged, isEmpty);
