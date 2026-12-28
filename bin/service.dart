@@ -39,7 +39,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show ServingRefused, UnitRun, WebDriver;
+    show ServingRefused, UnitRun;
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show WebDriver;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show DriverName, UserId;

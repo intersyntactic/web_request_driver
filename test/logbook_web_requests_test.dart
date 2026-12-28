@@ -4,13 +4,10 @@ import 'dart:typed_data';
 import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show
-        GrantToPostWithPinnedBody,
-        PostedMessage,
-        PostedUnderWebAddress,
-        encodePostedMessage;
+    show PostedMessage, encodePostedMessage;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show OtherDriverProcessServing, UnitRun, WebDriver;
+    show OtherDriverProcessServing, UnitRun;
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show WebDriver;
 import 'package:is_flight_rules/is_flight_rules.dart' show RefusedByRules;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
@@ -180,19 +177,19 @@ void main() {
       expect(action.proposed, post.proposed);
       expect(
         [
-          for (final r in action.granted.requests)
+          for (final r in action.sending.requests)
             switch (r.proposed.body) {
               final TextRequestBody body => body.text,
               _ => null,
             },
         ],
-        ['one', 'two'],
+        ['{"text":"one"}', '{"text":"two"}'],
       );
       expect(
-        {for (final r in action.granted.requests) r.proposed.account},
+        {for (final r in action.sending.requests) r.proposed.account},
         {postingAs},
       );
-      expect(action.granted.readingRule.toJson(), chatReadingRule.toJson());
+      expect(action.sending.readingRule.toJson(), chatReadingRule.toJson());
       expect(logged, isEmpty);
     });
 
@@ -200,8 +197,7 @@ void main() {
         'rule', () {
       final post = decided(postOf('Done.'), postTo: pinnedPostForTests);
       final action = read(decisionEntry(post.body))! as PostToTake;
-      expect(action.granted, isA<GrantToPostWithPinnedBody>());
-      expect(action.granted.readingRule.toJson(), pinnedReadingRule.toJson());
+      expect(action.sending.readingRule.toJson(), pinnedReadingRule.toJson());
       expect(logged, isEmpty);
     });
 
@@ -223,14 +219,10 @@ void main() {
     final granted =
         (read(decisionEntry(decided(postOf('one\ntwo\nthree')).body))!
                 as PostToTake)
-            .granted;
+            .sending;
     final [one, two, three] = granted.requests;
     List<String> idsOf(List<PostedMessage>? posted) => [
-      for (final m in posted ?? const <PostedMessage>[])
-        switch (m) {
-          PostedUnderWebAddress(:final id) => id.value,
-          _ => fail('not posted under a web address: $m'),
-        },
+      for (final m in posted ?? const <PostedMessage>[]) m.id.value,
     ];
     Outcome<WebResponse> answeredWith(String? id, {int status = 200}) => Ran(
       SuccessfulResponse(

@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:checked_json/checked_json.dart' show JsonObject, JsonValue;
 import 'package:is_action_vocabulary/is_action_vocabulary.dart';
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
-import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show FileDriver;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show FileDriver;
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
@@ -35,8 +35,9 @@ final postingAs = Account.parse('chat-for-tests')!;
 /// bytes the logbook stores for the proposal, after [previous]. A fetch or
 /// web requests are granted [rule] and [keeps], or denied with [refused]
 /// when given; a read is allowed to the suit's file driver, and a post to
-/// the trajectory's conversation, under a web address unless [postTo] says
-/// otherwise; anything else is denied. `proposed` is the proposal's entry
+/// the trajectory's conversation, as [chatPostForTests] grants it unless
+/// [postTo] says otherwise; an approval card is allowed as
+/// [cardPostForTests] grants it; anything else is denied. `proposed` is the proposal's entry
 /// id.
 ({Uint8List body, EntryId proposed}) decided(
   Action<Object> action, {
@@ -92,11 +93,17 @@ final postingAs = Account.parse('chat-for-tests')!;
       reliedOn: reliedOn,
     ),
     (PostAction(:final content), null) => AllowedPost.of(
-      (postTo ?? underWebAddressForTests)(content),
+      (postTo ?? chatPostForTests)(content),
       by: byRow,
       validUntil: validUntil,
       reliedOn: reliedOn,
-    ),
+    )!,
+    (PostApprovalCardAction(:final why), null) => AllowedPost.of(
+      cardPostForTests(why),
+      by: byRow,
+      validUntil: validUntil,
+      reliedOn: reliedOn,
+    )!,
     _ => Deny.of(action, const RefusedByRules('not in these tests'), reliedOn),
   };
   final entry = FlightDirectorDecisionOnAction.answering(
@@ -108,11 +115,8 @@ final postingAs = Account.parse('chat-for-tests')!;
   return (body: entry.toEntryBody(), proposed: entry.proposed);
 }
 
-/// A post's content granted to go to one endpoint as [postingAs], drawn by
-/// that endpoint's writer.
-typedef PostGrantForTests = GrantToPostAsWebRequests Function(
-  PostContent content,
-);
+/// A post's content granted to go to one endpoint as [postingAs].
+typedef PostGrantForTests = GrantToPost Function(PostContent content);
 
 /// A post of [text] to the trajectory's own conversation.
 PostAction postOf(String text) =>
@@ -163,84 +167,163 @@ final pinnedReadingRule = CreationReadingRule.of(
   createdAt: jsonPathOf(['ts']),
 )!;
 
-/// The trajectory's own conversation, under a web address, posting each
-/// line of a post as one request.
-PostGrantForTests get underWebAddressForTests => (content) {
-  final to = PostsUnderWebAddress(
-    AddressPrefix.of(
-      Origin.parse('https://chat.example')!,
-      PathPrefix.parse('/chats/1/')!,
+/// The channel, as each shape here pins it.
+final _channel = PinName.parse('channel')!;
+
+/// The address and reading of a post, as a shape's JSON writes them.
+Map<String, Object?> _webRequests(
+  String base,
+  List<Map<String, Object?>> segments,
+  CreationReadingRule response,
+) => {
+  'address': {
+    'base': {'literal': base},
+    'segments': segments,
+  },
+  'response': response.toJson(),
+};
+
+/// A text slot cut from [source], escaping nothing.
+Map<String, Object?> _text(TextSource source) => {
+  'text': {
+    'escape': 'none',
+    'maxLength': 4000,
+    'nonEmpty': true,
+    'source': source.wire,
+  },
+};
+
+/// A shape of [platform] carried by the web driver, whose body is an object
+/// of [fields].
+PostShape _shapeOf({
+  required String platform,
+  required Map<String, Object?> webRequests,
+  required Map<String, Object?> fields,
+  required int maxRequestsPerPost,
+}) => PostShape.fromJson(
+  JsonValue.parse({
+    'platform': platform,
+    'driver': 'web-driver',
+    'webRequests': webRequests,
+    'escapeTables': {'none': <String, Object?>{}},
+    'templates': {
+      'message': {'object': fields},
+    },
+    'body': 'message',
+    'maxRequestsPerPost': maxRequestsPerPost,
+  }),
+);
+
+/// [content] granted under [shape] to the channel [pinned], drawn as
+/// [bodies].
+GrantToPost _granted(
+  PostShape shape, {
+  required String pinned,
+  required ApprovedText content,
+  required List<Map<String, Object?>> bodies,
+  ApprovalCardSecrets? cardSecrets,
+}) => GrantToPost.of(
+  shape: shape,
+  to: PostEndpoint.of(shape.platform, {_channel: pinned})!,
+  asAccount: postingAs,
+  trajectory: trajectoryForTests,
+  content: content,
+  drawn: DrawnPost.of(
+    trajectory: trajectoryForTests,
+    post: EntryId.parse('e1' * 32)!,
+    bodies: [for (final body in bodies) JsonObject.of(body)],
+  )!,
+  cardSecrets: cardSecrets,
+)!;
+
+/// A post to a chat whose address pins the channel, each line of it one
+/// request.
+GrantToPost chatPostForTests(PostContent content) => _granted(
+  _shapeOf(
+    platform: 'chat',
+    webRequests: _webRequests('https://chat.example/chats/', [
+      {'pinned': 'channel'},
+      {'literal': 'messages'},
+    ], chatReadingRule),
+    fields: {'text': _text(TextSource.post)},
+    maxRequestsPerPost: 10,
+  ),
+  pinned: '1',
+  content: content,
+  bodies: [
+    for (final line in content.text.value.split('\n')) {'text': line},
+  ],
+);
+
+final _pinnedInBody = _webRequests('https://chat.example/api/', [
+  {'literal': 'post'},
+], pinnedReadingRule);
+
+/// A post to a chat whose body pins the channel, the whole text as one
+/// message.
+GrantToPost pinnedPostForTests(PostContent content) => _granted(
+  _shapeOf(
+    platform: 'pinned',
+    webRequests: _pinnedInBody,
+    fields: {
+      'channel': {'pinned': 'channel'},
+      'text': _text(TextSource.post),
+    },
+    maxRequestsPerPost: 1,
+  ),
+  pinned: 'C1',
+  content: content,
+  bodies: [
+    {'channel': 'C1', 'text': content.text.value},
+  ],
+);
+
+/// The secrets every card here carries in its buttons.
+final cardSecretsForTests = ApprovalCardSecrets.of(
+  approve: ApprovalCardSecret.parse('5ec1' * 16)!,
+  refuse: ApprovalCardSecret.parse('5ec2' * 16)!,
+)!;
+
+/// An approval card asking for [why], its buttons carrying
+/// [cardSecretsForTests].
+GrantToPost cardPostForTests(PostText why) {
+  final whatItDoes = PostText.parse('reads one file')!;
+  final change = PostText.parse('read notes.txt')!;
+  return _granted(
+    _shapeOf(
+      platform: 'pinned',
+      webRequests: _pinnedInBody,
+      fields: {
+        'channel': {'pinned': 'channel'},
+        for (final source in TextSource.values)
+          if (source != TextSource.post) source.wire: _text(source),
+        for (final button in CardButton.values)
+          button.wire: {'cardSecret': button.wire},
+      },
+      maxRequestsPerPost: 1,
     ),
+    pinned: 'C1',
+    content: ApprovalCardContent.showing(
+      why: why,
+      whatItDoes: whatItDoes,
+      change: change,
+    ),
+    bodies: [
+      {
+        'channel': 'C1',
+        'why': why.value,
+        'whatItDoes': whatItDoes.value,
+        'change': change.value,
+        for (final button in CardButton.values)
+          button.wire: {'cardSecret': button.wire},
+      },
+    ],
+    cardSecrets: cardSecretsForTests,
   );
-  const writer = _PostsEachLine();
-  return GrantToPostUnderWebAddress.of(
-    to,
-    asAccount: postingAs,
-    drawn: writer.draw(to, trajectoryForTests, content),
-    readingRule: writer.readingRule,
-  )!;
-};
-
-final class _PostsEachLine implements WritesPostRequests<PostsUnderWebAddress> {
-  const _PostsEachLine();
-
-  @override
-  List<ProposedRequest> draw(
-    PostsUnderWebAddress to,
-    TrajectoryId trajectory,
-    PostContent content,
-  ) => [
-    for (final line in content.text.value.split('\n'))
-      ProposedRequest.change(
-        to.prefix.origin,
-        method: ChangingMethod.post,
-        path: WebPath.parse('/chats/1/messages')!,
-        body: TextRequestBody.of(line, ContentType.textPlain)!,
-        keep: BodyToKeep.text,
-      ),
-  ];
-
-  @override
-  CreationReadingRule get readingRule => chatReadingRule;
 }
 
-/// A conversation that pins its channel in the body, such as Slack's, and a
-/// writer that posts the whole text as one message.
-PostGrantForTests get pinnedPostForTests => (content) {
-  final to = PostsWithPinnedBodyFields.at(
-    origin: Origin.parse('https://pinned.example')!,
-    path: WebPath.parse('/api/post')!,
-    pinned: PinnedBodyFields.pinning({
-      BodyFieldName.parse('channel')!: 'C1',
-    }, textField: BodyFieldName.parse('text')!)!,
-  )!;
-  const writer = _PinnedWholeText();
-  return GrantToPostWithPinnedBody.of(
-    to,
-    asAccount: postingAs,
-    pieces: writer.draw(to, trajectoryForTests, content),
-    readingRule: writer.readingRule,
-  )!;
-};
-
-final class _PinnedWholeText implements WritesPinnedBodyPostRequests {
-  const _PinnedWholeText();
-
-  @override
-  Set<({Origin origin, WebPath path})> get addresses => {
-    (
-      origin: Origin.parse('https://pinned.example')!,
-      path: WebPath.parse('/api/post')!,
-    ),
-  };
-
-  @override
-  List<PostText> draw(
-    PostsWithPinnedBodyFields to,
-    TrajectoryId trajectory,
-    PostContent content,
-  ) => [content.text];
-
-  @override
-  CreationReadingRule get readingRule => pinnedReadingRule;
-}
+/// An approval card for a proposal denied earlier.
+final cardAction = PostApprovalCardAction(
+  deniedProposal: EntryId.parse('d2' * 32)!,
+  why: PostText.parse('to answer the customer')!,
+);

@@ -16,25 +16,26 @@ dependencies:
   checked_json: ^0.7.6
   is_account_vocabulary: ^0.2.0
   is_content_id: ^0.2.1
-  is_conversation_vocabulary: ^0.14.0
-  is_driver_unit_take_loop: ^0.9.2
-  is_driver_version_check: ^0.10.0
-  is_flight_director_entries: ^0.5.0
+  is_conversation_vocabulary: ^0.17.0
+  is_driver_unit_take_loop: ^0.11.0
+  is_driver_vocabulary: ^0.1.0
+  is_driver_version_check: ^0.11.0
+  is_flight_director_entries: ^0.6.0
   is_folder_held_open: ^0.2.0
-  is_logbook_client: ^0.16.0
-  is_logbook_vocabulary: ^0.11.0
-  is_node_vocabulary: ^0.1.0
-  is_outcome_vocabulary: ^0.5.0
+  is_logbook_client: ^0.17.0
+  is_logbook_vocabulary: ^0.12.0
+  is_node_vocabulary: ^0.1.1
+  is_outcome_vocabulary: ^0.6.0
   is_trajectory_os_user_vocabulary: ^0.4.0
-  is_unix_socket_user_check: ^0.5.0
+  is_unix_socket_user_check: ^0.6.0
   is_web_address_vocabulary: ^0.4.5
-  is_web_request_vocabulary: ^0.14.0
+  is_web_request_vocabulary: ^0.15.0
 
 dev_dependencies:
-  is_action_vocabulary: ^0.4.0
-  is_agent_loop_entries: ^0.4.0
-  is_flight_rules: ^0.33.0
-  is_logbook: ^0.17.2
+  is_action_vocabulary: ^0.6.0
+  is_agent_loop_entries: ^0.6.0
+  is_flight_rules: ^0.34.0
+  is_logbook_service: ^0.18.0
   is_relative_path_vocabulary: ^0.2.2
   lints: ^6.1.0
   test: ^1.33.0

@@ -3,8 +3,13 @@ import 'dart:convert';
 import 'package:checked_json/checked_json.dart'
     show replaceNonInterchangeCharacters;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show GrantToPostAsWebRequests, PostedMessage, encodePostedMessage;
+    show
+        PostBodiesToConversation,
+        PostSentAsWebRequests,
+        PostedMessage,
+        encodePostedMessage;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart';
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show WebDriver;
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
@@ -62,10 +67,17 @@ sealed class WebActionToTake {
             return WebRequestsToTake(entry.proposed, [
               for (final r in granted.requests) r.request,
             ]);
-          // Each case carries the rule its responses are read by, so a
-          // post is taken whichever endpoint it goes to.
           case AllowedPost(:final granted):
-            return PostToTake(entry.proposed, granted);
+            switch (granted.sending) {
+              case final PostSentAsWebRequests sending:
+                return PostToTake(entry.proposed, sending);
+              case PostBodiesToConversation():
+                log(
+                  'decision ${entry.proposed.hex}: a post to the web driver '
+                  'that is not web requests',
+                );
+                return null;
+            }
           case AllowedRead() ||
               AllowedReadBytes() ||
               AllowedWrite() ||
@@ -110,18 +122,18 @@ final class WebRequestsToTake extends WebActionToTake {
 
 /// A post into the trajectory's own conversation: exactly the granted
 /// requests, sent in order, read back as the messages they posted by the
-/// grant's own reading rule ([postInOrder]).
+/// shape's own reading rule ([postInOrder]).
 final class PostToTake extends WebActionToTake {
-  const PostToTake(super.proposed, this.granted);
+  const PostToTake(super.proposed, this.sending);
 
-  final GrantToPostAsWebRequests granted;
+  final PostSentAsWebRequests sending;
 
   @override
-  List<GrantedRequest> get requests => granted.requests;
+  List<GrantedRequest> get requests => sending.requests;
 
   @override
   Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web) async =>
-      _mapped(await postInOrder(web, granted), Posted.new);
+      _mapped(await postInOrder(web, sending), Posted.new);
 }
 
 /// What a [WebActionToTake] gave back, written by its own program's codec.
@@ -243,7 +255,7 @@ Future<Outcome<List<WebResponse>>> sendInOrder(
 /// say it is known that none did.
 Future<Outcome<List<PostedMessage>>> postInOrder(
   CarriesOutWebRequests web,
-  GrantToPostAsWebRequests post,
+  PostSentAsWebRequests post,
 ) async {
   final sent = <Outcome<WebResponse>>[];
   for (final request in post.requests) {

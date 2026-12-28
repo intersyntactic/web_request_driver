@@ -9,14 +9,14 @@ import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
     show ActionProposedByAgentLoop, ProposalOfAction, ProposedForTheModelCall;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show PostedMessage, PostedUnderWebAddress;
+    show PostedMessage;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show DriverProcessServing, UnitRun, WebDriver;
+    show DriverProcessServing, UnitRun;
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show WebDriver;
 import 'package:is_driver_version_check/is_driver_version_check.dart'
     show DriverVersion, DriverVersionExpectedBody;
-import 'package:is_logbook/is_logbook.dart';
-import 'package:is_logbook/service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
+import 'package:is_logbook_service/is_logbook_service.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show Kind, SenderWritableKind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -86,7 +86,7 @@ void main() {
     // Unix socket paths are short (about 104 bytes on macOS).
     dir = Directory('/tmp').createTempSync('wdl');
     service = await LogbookService.start(
-      Logbook.open(Directory('${dir.path}/j')..createSync())!,
+      LogbookService.openRecord(Directory('${dir.path}/j')..createSync())!,
       SenderTable.parse(
         utf8.encode(
           '$user users-assigned-to-trajectory '
@@ -358,10 +358,7 @@ void main() {
     );
     final out = post.outcomeFromJson(taken.result);
     expect(
-      [
-        for (final m in (out as Ran<List<PostedMessage>>).output)
-          '${(m as PostedUnderWebAddress).id}',
-      ],
+      [for (final m in (out as Ran<List<PostedMessage>>).output) m.id.value],
       ['msg-1', 'msg-2'],
     );
   });
