@@ -487,32 +487,27 @@ final class WebRequestSender implements CarriesOutWebRequests {
     final text = bytes == null || withoutAccount
         ? null
         : utf8.decode(bytes, allowMalformed: true);
-    final reason = text == null
+    final given = text == null
         ? null
         : _accounts[account]?.refusedBecause?.read(text);
+    final reason = given == null ? null : SiteReason.parse(given);
     final said = switch ((withoutAccount, text)) {
       (true, _) => 'body not read from a host sent no account',
       (false, null) => 'body over $maxBodyBytes bytes',
       (false, final text?) when request.method.changing == null => _clip(text),
-      (false, _?) => switch (reason) {
-        null => 'no reason at the account\'s field',
-        final reason when _codeWord.hasMatch(reason) => reason,
-        _ => 'a reason that is no code word, not logged',
-      },
+      (false, _?) when given == null => 'no reason at the account\'s field',
+      (false, _?) =>
+        reason?.text ?? 'a reason that is no code word, not logged',
     };
     _log('${_logStart(request, redirects)}$status: $said');
     return Ran(
       UnsuccessfulResponse(
         status,
-        refusedBecause: _word(reason),
+        refusedBecause: reason,
         redirects: redirects,
       ),
     );
   }
-
-  /// A site's code for why it refused, such as `ConversationNotFound`: short
-  /// enough that no 64-character secret is one.
-  static final _codeWord = RegExp(r'^[A-Za-z0-9_.-]{1,48}$');
 
   /// What of [bytes] to keep, as [keep] asks and [keeps] lets through;
   /// [bytes] is null when the body ran past [maxBodyBytes].

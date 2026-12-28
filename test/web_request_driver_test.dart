@@ -370,7 +370,7 @@ void main() {
       final sent = unsuccessful(await d.carryOutWebRequest(post(account: bot)));
       // The word the account names, and never the rest, which can repeat
       // what was sent.
-      expect(sent.refusedBecause, 'ConversationNotFound');
+      expect(sent.refusedBecause?.text, 'ConversationNotFound');
       expect(log.single, isNot(contains('19:abc@thread')));
       expect(log.single, contains('404'));
       expect(log.single, contains('ConversationNotFound'));
@@ -1766,7 +1766,7 @@ void main() {
       final out = await (await sending()).carryOutWebRequest(
         to('/v27.0/123/messages'),
       );
-      expect(unsuccessful(out).refusedBecause, '190');
+      expect(unsuccessful(out).refusedBecause?.text, '190');
     });
 
     for (final path in ['/v27.0/999/messages', '/v27.0/123']) {

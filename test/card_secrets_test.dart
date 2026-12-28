@@ -140,18 +140,27 @@ void main() {
     );
   });
 
-  test('the log holds no secret even when the account reads its reason from '
-      'where the site puts one', () async {
-    final ran = await carriedOut(
-      (_) => answer(403, jsonEncode({'error': secrets.first})),
-      refusedBecause: 'error',
-    );
-    expect(
-      ran.logged.single,
-      endsWith(
-        '403: a reason that is no code word, '
-        'not logged',
-      ),
-    );
+  group('a secret where the site\'s reason is read', () {
+    for (final status in [403, 429]) {
+      test('is dropped from the log and the outcome of a $status', () async {
+        final ran = await carriedOut(
+          (_) => answer(status, jsonEncode({'error': secrets.first})),
+          refusedBecause: 'error',
+        );
+        holdsNoSecret(ran);
+        expect(
+          ran.logged.single,
+          endsWith('$status: a reason that is no code word, not logged'),
+        );
+      });
+    }
+
+    test('is dropped from the outcome of a 200 that says it refused', () async {
+      holdsNoSecret(
+        await carriedOut(
+          (_) => answer(200, jsonEncode({'ok': false, 'error': secrets.first})),
+        ),
+      );
+    });
   });
 }

@@ -141,7 +141,7 @@ void main() {
     );
     final answer = (out as Ran<WebResponse>).output as UnsuccessfulResponse;
     expect(answer.status.code, 400);
-    expect(answer.refusedBecause, 'BadArgument');
+    expect(answer.refusedBecause?.text, 'BadArgument');
   });
 
   test('answers no one but its caller, and carries out nothing', () async {

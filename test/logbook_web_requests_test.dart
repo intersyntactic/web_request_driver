@@ -401,7 +401,7 @@ void main() {
     test('stops at a refusal, the refusal included', () async {
       final refused = UnsuccessfulResponse(
         forbidden,
-        refusedBecause: 'accessDenied',
+        refusedBecause: SiteReason.parse('accessDenied'),
       );
       final web = AnswersInTurn([Ran(createdOne), Ran(refused)]);
       final out = await sendInOrder(web, [one, two, three]);

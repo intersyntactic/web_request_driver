@@ -8,6 +8,9 @@
   account's `refusedBecause` field, when that is a code word: letters,
   digits, `_`, `-` and `.`, at most 48 of them. A GET's refusal is logged as
   before.
+- `UnsuccessfulResponse.refusedBecause` is a `SiteReason`, so an outcome's
+  reason is such a code word or none, for a GET too: a longer one is dropped
+  whole, where before it was cut at 200 characters.
 - A post is taken as the web requests its grant is sent as:
   `PostToTake.sending`, a `PostSentAsWebRequests`, replaces `granted`, and
   `postInOrder` takes one. An approval card is a post like any other. A post

@@ -102,23 +102,19 @@ void main() {
     expect(out.created, CreatedId.parse('m\u{FFFD}'));
   });
 
-  test('a refusal\'s reason keeps its text, each bad character '
-      'replaced', () async {
-    status = 403;
-    body = '{"error":{"code":"no$nonCharacter$escapedSurrogate"}}';
-    final out = await carriedOutThenStillUp(fetch());
-    final refused = (out as Ran<WebResponse>).output as UnsuccessfulResponse;
-    expect(refused.refusedBecause, 'no\u{FFFD}\u{FFFD}');
-  });
-
-  test('a reason cut at its length never keeps half a character', () async {
-    status = 400;
-    body = jsonEncode({
-      'error': {'code': '${'a' * 199}\u{1F600}tail'},
-    });
-    final out = await carriedOutThenStillUp(fetch());
-    final refused = (out as Ran<WebResponse>).output as UnsuccessfulResponse;
-    expect(refused.refusedBecause, '${'a' * 199}\u{FFFD}…');
+  test('a refusal\'s reason that is no code word is dropped whole, and the '
+      'driver stays up', () async {
+    for (final reason in [
+      'no$nonCharacter$escapedSurrogate',
+      'not a code word',
+      'a' * (SiteReason.mostCharacters + 1),
+    ]) {
+      status = 403;
+      body = '{"error":{"code":"$reason"}}';
+      final out = await carriedOutThenStillUp(fetch());
+      final refused = (out as Ran<WebResponse>).output as UnsuccessfulResponse;
+      expect(refused.refusedBecause, isNull);
+    }
   });
 
   test('fields kept from a JSON body keep their text, each bad character '
@@ -179,7 +175,7 @@ void main() {
     out = await driver.carryOutWebRequest(fetch());
     expect(
       ((out as Ran<WebResponse>).output as UnsuccessfulResponse).refusedBecause,
-      'short',
+      SiteReason.parse('short'),
     );
   });
 
