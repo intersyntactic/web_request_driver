@@ -2,14 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:checked_json/checked_json.dart';
-import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_web_request_driver/is_web_request_driver.dart';
-import 'package:test/test.dart';
 
 final myUid = int.parse(
   (Process.runSync('id', ['-u']).stdout as String).trim(),
@@ -32,53 +29,6 @@ GrantedRequest granted(
   RedirectRule rule, {
   ResponseBodyRule keeps = const KeepsWholeBody(),
 }) => GrantedRequest.under(proposed, rule, keeps: keeps)!;
-
-/// A Unix socket in a folder of its own, removed when the test ends. A
-/// Unix socket's path is short on macOS, so not under the test's own temp
-/// directory.
-Future<File> freshSocket() async {
-  final dir = await Directory('/tmp').createTemp('wd');
-  addTearDown(() => dir.delete(recursive: true));
-  return File('${dir.path}/s');
-}
-
-/// The caller's side of the socket, as the flight director holds its own: one
-/// request as JSON, then one answer line.
-final class CallerOverSocket implements CarriesOutWebRequests {
-  CallerOverSocket(this.socket);
-
-  final File socket;
-
-  @override
-  Future<Outcome<WebResponse>> carryOutWebRequest(
-    GrantedRequest request,
-  ) async {
-    try {
-      final s = await Socket.connect(
-        InternetAddress(socket.path, type: InternetAddressType.unix),
-        0,
-      );
-      s.add(utf8.encode(jsonEncode(encodeGrantedRequest(request))));
-      await s.close();
-      final answer = await utf8.decoder.bind(s).join();
-      if (answer.isEmpty) throw const NoAnswer('closed unanswered');
-      return Outcome.fromJson(JsonValue.decode(answer), decodeWebResponse);
-    } on SocketException catch (e) {
-      throw NoAnswer(e.message);
-    }
-  }
-}
-
-/// The driver ended the connection without an answer. That is no
-/// [Outcome] at all: the caller can't know how far the request got.
-final class NoAnswer implements Exception {
-  const NoAnswer(this.why);
-
-  final String why;
-
-  @override
-  String toString() => 'no answer: $why';
-}
 
 /// A fake site, written against one call's parts: its [method], [url], the
 /// headers [httpCall] would set and its body, empty when it has none.
@@ -138,11 +88,10 @@ NothingSent _refuse(Uri url, NothingSent why, void Function(Uri)? refused) {
   return why;
 }
 
-/// Starts a [WebRequestDriver] for this process's user on a fresh socket,
-/// closed when the test ends, and returns a caller of it, so every request
-/// and answer crosses the wire. [notPublicHosts], [unreachableHosts] and
-/// [refused] are as [callingFake] takes them, and need [http].
-Future<CarriesOutWebRequests> startDriver(
+/// A [WebRequestSender] under [accounts]. [notPublicHosts],
+/// [unreachableHosts] and [refused] are as [callingFake] takes them, and need
+/// [http].
+WebRequestSender senderFor(
   Map<Account, Credential> accounts, {
   FakeSite? http,
   Set<String> notPublicHosts = const {},
@@ -152,17 +101,14 @@ Future<CarriesOutWebRequests> startDriver(
   void Function(String line)? log,
   void Function(Uint8List bytes)? sentBytes,
   SuitFiles? files,
-  int maxBodyBytes = WebRequestDriver.defaultMaxBodyBytes,
-}) async {
+  int maxBodyBytes = WebRequestSender.defaultMaxBodyBytes,
+}) {
   if (http == null &&
       (notPublicHosts.isNotEmpty || unreachableHosts.isNotEmpty)) {
     throw ArgumentError('notPublicHosts and unreachableHosts need a fake http');
   }
-  final socket = await freshSocket();
-  final driver = await WebRequestDriver.start(
+  return WebRequestSender(
     accounts,
-    caller: me,
-    socket: socket,
     http: http == null
         ? null
         : callingFake(
@@ -177,6 +123,4 @@ Future<CarriesOutWebRequests> startDriver(
     files: files,
     maxBodyBytes: maxBodyBytes,
   );
-  addTearDown(driver.close);
-  return CallerOverSocket(socket);
 }

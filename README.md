@@ -23,7 +23,7 @@ dart pub global activate is_web_request_driver
 ```
 
 That puts `web_request_driver` on your PATH. It runs the service, which
-reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
+reads `DRIVER_NAME`, `INVOCATION_ID`, the logbook's two sockets and
 `CREDENTIALS_DIRECTORY` and exits 78 when one is missing; see
 [Running as its own service](#running-as-its-own-service).
 
@@ -155,9 +155,7 @@ files are reached only through them, never by path.
 The logbook refuses a take once the allow's trajectory has closed, and a
 closed trajectory stays closed, so a take that lands shows the folders
 held are that trajectory's own. A folder that can't be held is a refusal:
-the take is written, its outcome `NothingRan`, and nothing is sent. A
-request carried out over the socket, which has no take, holds its folders
-from before anything is sent.
+the take is written, its outcome `NothingRan`, and nothing is sent.
 
 ### Saving a fetched body
 
@@ -254,56 +252,9 @@ Framework error's code:
 
 Each driver is a wall of its own
 ([RULINGS](https://github.com/enspyrco/intersyntactic/blob/main/RULINGS.md)).
-It runs as its own OS user, holds only its own secrets, and answers only
-the flight director's user. So the driver runs as a service:
-
-```
-WEB_REQUEST_DRIVER_SOCKET=/run/intersyntactic-web-driver/web-driver.sock \
-  WEB_REQUEST_DRIVER_CALLER=<the flight director's user> \
-  dart run is_web_request_driver:service      # CREDENTIALS_DIRECTORY from LoadCredential=
-```
-
-The service reads who is calling from the socket, as the kernel reports it
-(`SO_PEERCRED`), through is_unix_socket_user_check, which every
-intersyntactic service shares. It answers no one else: a connection from
-any other user, or one whose user the kernel can't name, is closed
-unanswered, and no web request is made. The caller is a `UserId`, which
-can't be `nobody` or the overflow uid 65534, so the service won't start
-configured for one. A caller writes one request per connection and closes
-its side. The service answers one line and closes. Both are the vocabularies' own JSON
-(`encodeGrantedRequest`, `Outcome.toJson` with `encodeWebResponse`), shared
-with the flight director, so neither side keeps a codec of its own. A request
-with no `redirects` rule, or one whose rule doesn't cover it, is
-`nothingRan`:
-
-```
-→ {"origin":"https://…","method":"post","path":"/…","account":"…","body":{"text":"…","contentType":"application/json"},"redirects":{"rule":"none"}}
-← {"kind":"ran","output":{"outcome":"successful","status":201,"created":"…"}}
-← {"kind":"ran","output":{"outcome":"redirectNotFollowed","status":302,"notFollowed":{"why":"otherOrigin","to":"https://…"}}}
-← {"kind":"nothingRan","why":"…"}
-← {"kind":"stoppedPartway","why":"…"}
-```
-
-A request carries no headers of its own. It sends its body's
-`contentType` as `content-type`, `host` comes from the URL and
-`authorization` from the account, so a request can't name the backend a
-shared front end sends it to while it carries a bearer. A GET can't carry
-a body.
-
-A web request that got a 4xx response still `ran`. A path that would name
-another site can't be built as a `WebPath`, and the socket refuses one
-arriving as text before anything is made. `WebRequestDriver.start` is
-the service: it binds the socket and serves it until `close`. The flight director
-holds its own client of the socket, written over the same vocabularies,
-so it depends on nothing in this package. Each
-account is its own file, so an account that needs a wall of its own can run
-as a second instance of this service with only that file.
-
-## Taking from the logbook
-
-When `DRIVER_NAME` is set, the service serves no socket. It runs as the
-one unit of the driver it names, which must be `web-driver`, and takes
-what the flight director allows that driver from the logbook:
+It runs as its own OS user, holds only its own secrets, and takes its work
+from the logbook alone: it listens on nothing. It is the one unit of the
+driver `DRIVER_NAME` names, which must be `web-driver`:
 
 ```
 DRIVER_NAME=web-driver \
@@ -312,10 +263,19 @@ DRIVER_NAME=web-driver \
   dart run is_web_request_driver:service      # INVOCATION_ID and CREDENTIALS_DIRECTORY from systemd
 ```
 
-Only an unset `DRIVER_NAME` serves the socket. Set but empty or naming
-another driver, set with `INVOCATION_ID` missing or not a run id, or set
-beside `WEB_REQUEST_DRIVER_SOCKET` or `WEB_REQUEST_DRIVER_CALLER`, the
-service exits 78 and never falls back to the socket.
+With `DRIVER_NAME` unset or naming another driver, or `INVOCATION_ID`
+missing or not a run id, the service exits 78.
+
+A request carries no headers of its own. It sends its body's
+`contentType` as `content-type`, `host` comes from the URL and
+`authorization` from the account, so a request can't name the backend a
+shared front end sends it to while it carries a bearer. A GET can't carry
+a body.
+
+A web request that got a 4xx response still `ran`. A path that would name
+another site can't be built as a `WebPath`. Each account is its own file.
+
+## Taking from the logbook
 
 It writes a `driver-process-serving` entry for the run, then, through
 is_driver_unit_take_loop, takes each allow addressed to `web-driver` and
