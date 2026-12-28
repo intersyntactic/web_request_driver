@@ -5,8 +5,6 @@ import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
-import 'start_driver.dart';
-
 /// A request goes to its origin with its path exactly as written.
 void main() {
   for (final origin in [
@@ -52,9 +50,11 @@ void main() {
           },
         );
         await sender.carryOutWebRequest(
-          grantedWholeSite(
+          GrantedRequest.under(
             ProposedRequest.get(Origin.parse(origin)!, path: parsed),
-          ),
+            const FollowsNoRedirect(),
+            keeps: const KeepsWholeBody(),
+          )!,
         );
         expect('${asked.single}', '$origin$path');
         expect(asked.single, Uri.parse('$origin$path'));
