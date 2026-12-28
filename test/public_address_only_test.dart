@@ -445,10 +445,31 @@ void main() {
 }
 
 /// How many of this process's TCP connections lead to [port] on loopback,
-/// where this process also listens on [port]. lsof answers the same when it
-/// sees no connection and when it sees nothing at all, so the listener has
-/// to show before a zero counts.
-Future<int> _openConnectionsTo(int port) async {
+/// where this process also listens on [port]: from the kernel's own table on
+/// Linux, where `lsof` may not be installed, and from `lsof` elsewhere.
+Future<int> _openConnectionsTo(int port) async => Platform.isLinux
+    ? _openConnectionsInKernelTable(port)
+    : await _openConnectionsLsofSees(port);
+
+/// Read from `/proc/net/tcp`: after its heading, each line's second to
+/// fourth fields are the local address, the remote one and the state, and
+/// its tenth is the inode, 0 once no process holds the socket.
+int _openConnectionsInKernelTable(int port) {
+  const listening = '0A';
+  final hex = port.toRadixString(16).toUpperCase().padLeft(4, '0');
+  final sockets = [
+    for (final line in File('/proc/net/tcp').readAsLinesSync().skip(1))
+      line.trim().split(RegExp(r'\s+')),
+  ];
+  if (!sockets.any((s) => s[1].endsWith(':$hex') && s[3] == listening)) {
+    fail('/proc/net/tcp does not show a listener on $port');
+  }
+  return sockets.where((s) => s[2].endsWith(':$hex') && s[9] != '0').length;
+}
+
+/// lsof answers the same when it sees no connection and when it sees
+/// nothing at all, so the listener has to show before a zero counts.
+Future<int> _openConnectionsLsofSees(int port) async {
   final r = await Process.run('lsof', ['-nP', '-a', '-p', '$pid', '-iTCP']);
   final lines = '${r.stdout}'.split('\n');
   if (!lines.any((line) => line.contains(':$port (LISTEN)'))) {
