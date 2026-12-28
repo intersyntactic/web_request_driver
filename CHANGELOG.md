@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.23.0
+
+- The body of a response refusing a request that changes something is no
+  longer logged. A site can repeat what it was sent, and an approval card's
+  buttons carry secrets. The log has the status and the reason at the
+  account's `refusedBecause` field, when that is a code word: letters,
+  digits, `_`, `-` and `.`, at most 48 of them. A GET's refusal is logged as
+  before.
+- A post is taken as the web requests its grant is sent as:
+  `PostToTake.sending`, a `PostSentAsWebRequests`, replaces `granted`, and
+  `postInOrder` takes one. An approval card is a post like any other. A post
+  that is bodies for a conversation is logged and not taken.
+- On the r5 versions, with driver names from is_driver_vocabulary ^0.1.0.
+
 ## 0.22.3
 
 - The suit folders a web action's requests use, fetched and built, are

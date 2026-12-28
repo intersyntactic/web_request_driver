@@ -67,9 +67,13 @@ reads `WEB_REQUEST_DRIVER_SOCKET`, `WEB_REQUEST_DRIVER_CALLER` and
    body**. `UnsuccessfulResponse.refusedBecause` is the one field the account
    names as its reason, such as `error.code` → `ConversationNotFound`. A
    refused token's `NothingRan` reason carries OAuth's own `error` code, such
-   as `invalid_client`. The whole body goes only to the driver's log, for
-   whoever runs it. The service logs to stdout, which is the journal on the
-   box, and bodies are clipped to 2,000 characters. Every log line names a
+   as `invalid_client`. A GET's or a
+   token's whole body goes only to the driver's log, for whoever runs it.
+   The body answering a request that changes something is never logged,
+   since a site can repeat what it was sent and an approval card's buttons
+   carry secrets: the log gets the reason alone, when it is a code word of
+   at most 48 characters. The service logs to stdout, which is the journal
+   on the box, and bodies are clipped to 2,000 characters. Every log line names a
    site, never a path or query: a path holds conversation ids, and either
    can carry a token however it is encoded. A successful response gets one
    line: method, site, account, status and created id. A token service's

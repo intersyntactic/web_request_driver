@@ -51,8 +51,10 @@ final class WebRequestSender implements CarriesOutWebRequests {
   static const _maxTokenBytes = 64 * 1024;
 
   /// For whoever runs the driver, not the logbook: one line per 2xx (site,
-  /// status, created id), and a refusal's reason when only its body says
-  /// it, from a non-2xx response or a token the account service would not issue.
+  /// status, created id), and why a request was refused: the body of a GET's
+  /// non-2xx response or of a token the account service would not issue, and
+  /// for a request that changes something only the site's code word, since
+  /// its response can repeat what was sent.
   final void Function(String line) _log;
 
   static void _silent(String _) {}
@@ -469,8 +471,10 @@ final class WebRequestSender implements CarriesOutWebRequests {
       '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}';
 
   /// A 1xx, 4xx or 5xx, with the site's reason when the account says where
-  /// its response keeps one. The body is logged for whoever runs the driver,
-  /// by site alone. A host fetched [withoutAccount] gives neither: its error
+  /// its response keeps one. A GET's body is logged for whoever runs the
+  /// driver, by site alone. The body of a request that changes something
+  /// never is: a site can repeat what it was sent, and an approval card
+  /// holds its buttons' secrets. A host fetched [withoutAccount] gives neither: its error
   /// can repeat the signed address it was sent, token and all.
   Outcome<WebResponse> _unsuccessful(
     ProposedRequest request,
@@ -483,22 +487,32 @@ final class WebRequestSender implements CarriesOutWebRequests {
     final text = bytes == null || withoutAccount
         ? null
         : utf8.decode(bytes, allowMalformed: true);
-    final body = switch ((withoutAccount, text)) {
+    final reason = text == null
+        ? null
+        : _accounts[account]?.refusedBecause?.read(text);
+    final said = switch ((withoutAccount, text)) {
       (true, _) => 'body not read from a host sent no account',
       (false, null) => 'body over $maxBodyBytes bytes',
-      (false, final text?) => _clip(text),
+      (false, final text?) when request.method.changing == null => _clip(text),
+      (false, _?) => switch (reason) {
+        null => 'no reason at the account\'s field',
+        final reason when _codeWord.hasMatch(reason) => reason,
+        _ => 'a reason that is no code word, not logged',
+      },
     };
-    _log('${_logStart(request, redirects)}$status: $body');
+    _log('${_logStart(request, redirects)}$status: $said');
     return Ran(
       UnsuccessfulResponse(
         status,
-        refusedBecause: text == null
-            ? null
-            : _word(_accounts[account]?.refusedBecause?.read(text)),
+        refusedBecause: _word(reason),
         redirects: redirects,
       ),
     );
   }
+
+  /// A site's code for why it refused, such as `ConversationNotFound`: short
+  /// enough that no 64-character secret is one.
+  static final _codeWord = RegExp(r'^[A-Za-z0-9_.-]{1,48}$');
 
   /// What of [bytes] to keep, as [keep] asks and [keeps] lets through;
   /// [bytes] is null when the body ran past [maxBodyBytes].

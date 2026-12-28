@@ -368,9 +368,10 @@ void main() {
               ),
       );
       final sent = unsuccessful(await d.carryOutWebRequest(post(account: bot)));
-      // The word the account names, for the logbook; the rest only logged.
+      // The word the account names, and never the rest, which can repeat
+      // what was sent.
       expect(sent.refusedBecause, 'ConversationNotFound');
-      expect(log.single, contains('19:abc@thread'));
+      expect(log.single, isNot(contains('19:abc@thread')));
       expect(log.single, contains('404'));
       expect(log.single, contains('ConversationNotFound'));
       expect(log.single, isNot(contains('t0ken')));
