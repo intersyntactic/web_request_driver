@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:checked_json/checked_json.dart' show JsonObject, JsonValue;
+import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_action_vocabulary/is_action_vocabulary.dart';
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
@@ -37,8 +37,8 @@ final postingAs = Account.parse('chat-for-tests')!;
 /// when given; a read is allowed to the suit's file driver, and a post to
 /// the trajectory's conversation, as [chatPostForTests] grants it unless
 /// [postTo] says otherwise; an approval card is allowed as
-/// [cardPostForTests] grants it; anything else is denied. `proposed` is the proposal's entry
-/// id.
+/// [cardPostForTests] grants it, and a change to one as [changeAs] makes it;
+/// anything else is denied. `proposed` is the proposal's entry id.
 ({Uint8List body, EntryId proposed}) decided(
   Action<Object> action, {
   RedirectRule rule = const FollowsNoRedirect(),
@@ -46,6 +46,7 @@ final postingAs = Account.parse('chat-for-tests')!;
   DenialReason? refused,
   ObjectId? previous,
   PostGrantForTests? postTo,
+  CardChangeForTests changeAs = CardChangeForTests.putToTheMessage,
   ({SavesBodyToFile consent, NumberedSuit suit})? saves,
   ({SendsBuiltFile consent, NumberedSuit suit})? sends,
 }) {
@@ -100,6 +101,12 @@ final postingAs = Account.parse('chat-for-tests')!;
     )!,
     (PostApprovalCardAction(:final why), null) => AllowedPost.of(
       cardPostForTests(why),
+      by: byRow,
+      validUntil: validUntil,
+      reliedOn: reliedOn,
+    )!,
+    (ChangeClosedApprovalCardAction(), null) => AllowedPost.of(
+      changeAs.grant,
       by: byRow,
       validUntil: validUntil,
       reliedOn: reliedOn,
@@ -183,76 +190,99 @@ Map<String, Object?> _webRequests(
   'response': response.toJson(),
 };
 
-/// A text slot cut from [source], escaping nothing.
-Map<String, Object?> _text(TextSource source) => {
-  'text': {
-    'escape': 'none',
-    'maxLength': 4000,
-    'nonEmpty': true,
-    'source': source.wire,
-  },
+/// A place for a post's text, which its connector fills in.
+const _textPlace = {
+  'place': {'name': 'text', 'takes': 'text', 'mayBeLeftOut': false},
 };
 
-/// A shape of [platform] carried by the web driver, whose body is an object
-/// of [fields].
+/// How a card's texts are written: escaping nothing.
+const _asWritten = {'escape': 'none', 'maxLength': 4000};
+
+/// The place of the changed message's id, in a body or an address.
+const _changedMessage = {'changedMessage': <String, Object?>{}};
+
+/// What a card says: [first], each field of what it does and of the change,
+/// its label and then its value, and the agent's reason.
+Map<String, Object?> _cardWords({List<Object?> first = const []}) => {
+  'list': [
+    ...first,
+    for (final of in ['whatItDoes', 'change'])
+      {
+        'eachField': {
+          'of': of,
+          'show': [
+            {'fieldLabel': <String, Object?>{}},
+            {'fieldValue': _asWritten},
+          ],
+        },
+      },
+    {'why': _asWritten},
+  ],
+};
+
+/// The shape of [platform] carried by the web driver as [webRequests], with
+/// [kind] saying which kind of message it is and what is in it.
 PostShape _shapeOf({
   required String platform,
   required Map<String, Object?> webRequests,
-  required Map<String, Object?> fields,
-  required int maxRequestsPerPost,
+  required Map<String, Object?> kind,
 }) => PostShape.fromJson(
   JsonValue.parse({
     'platform': platform,
     'driver': 'web-driver',
     'webRequests': webRequests,
-    'escapeTables': {'none': <String, Object?>{}},
-    'templates': {
-      'message': {'object': fields},
-    },
-    'body': 'message',
-    'maxRequestsPerPost': maxRequestsPerPost,
+    ...kind,
   }),
 );
 
-/// [content] granted under [shape] to the channel [pinned], drawn as
-/// [bodies].
-GrantToPost _granted(
-  PostShape shape, {
+/// An ordinary post granted to the channel [pinned], its shape's body
+/// [fields], each of [texts] one message.
+GrantToPost _grantedPost({
+  required String platform,
+  required Map<String, Object?> webRequests,
+  required Map<String, Object?> fields,
+  required int maxRequestsPerPost,
   required String pinned,
-  required ApprovedText content,
-  required List<Map<String, Object?>> bodies,
-  ApprovalCardSecrets? cardSecrets,
-}) => GrantToPost.of(
-  shape: shape,
-  to: PostEndpoint.of(shape.platform, {_channel: pinned})!,
-  asAccount: postingAs,
-  trajectory: trajectoryForTests,
-  content: content,
-  drawn: DrawnPost.of(
+  required List<String> texts,
+}) => switch (_shapeOf(
+  platform: platform,
+  webRequests: webRequests,
+  kind: {
+    'post': {
+      'body': {'object': fields},
+      'maxRequestsPerPost': maxRequestsPerPost,
+    },
+  },
+)) {
+  final OrdinaryPostShape shape => OrdinaryPostGrant.of(
+    shape: shape,
+    to: PostEndpoint.of(shape.platform, {_channel: pinned})!,
+    asAccount: postingAs,
     trajectory: trajectoryForTests,
-    post: EntryId.parse('e1' * 32)!,
-    bodies: [for (final body in bodies) JsonObject.of(body)],
+    drawn: DrawnPost.of(
+      trajectory: trajectoryForTests,
+      drawingRequest: EntryId.parse('e1' * 32)!,
+      contents: [
+        for (final text in texts)
+          MessageContents({PlaceName.parse('text')!: JsonValue.parse(text)}),
+      ],
+    )!,
   )!,
-  cardSecrets: cardSecrets,
-)!;
+  final other => throw StateError('$other is not a post'),
+};
 
 /// A post to a chat whose address pins the channel, each line of it one
 /// request.
-GrantToPost chatPostForTests(PostContent content) => _granted(
-  _shapeOf(
-    platform: 'chat',
-    webRequests: _webRequests('https://chat.example/chats/', [
-      {'pinned': 'channel'},
-      {'literal': 'messages'},
-    ], chatReadingRule),
-    fields: {'text': _text(TextSource.post)},
-    maxRequestsPerPost: 10,
-  ),
+GrantToPost chatPostForTests(PostContent content) => _grantedPost(
+  platform: 'chat',
+  webRequests: _webRequests('https://chat.example/chats/', [
+    {'pinned': 'channel'},
+    {'literal': 'messages'},
+  ], chatReadingRule),
+  fields: {'text': _textPlace},
+  maxRequestsPerPost: 10,
   pinned: '1',
-  content: content,
-  bodies: [
-    for (final line in content.text.value.split('\n')) {'text': line},
-  ],
+  texts: content.text.value.split('\n'),
 );
 
 final _pinnedInBody = _webRequests('https://chat.example/api/', [
@@ -261,21 +291,16 @@ final _pinnedInBody = _webRequests('https://chat.example/api/', [
 
 /// A post to a chat whose body pins the channel, the whole text as one
 /// message.
-GrantToPost pinnedPostForTests(PostContent content) => _granted(
-  _shapeOf(
-    platform: 'pinned',
-    webRequests: _pinnedInBody,
-    fields: {
-      'channel': {'pinned': 'channel'},
-      'text': _text(TextSource.post),
-    },
-    maxRequestsPerPost: 1,
-  ),
+GrantToPost pinnedPostForTests(PostContent content) => _grantedPost(
+  platform: 'pinned',
+  webRequests: _pinnedInBody,
+  fields: {
+    'channel': {'pinned': 'channel'},
+    'text': _textPlace,
+  },
+  maxRequestsPerPost: 1,
   pinned: 'C1',
-  content: content,
-  bodies: [
-    {'channel': 'C1', 'text': content.text.value},
-  ],
+  texts: [content.text.value],
 );
 
 /// The secrets every card here carries in its buttons.
@@ -284,43 +309,125 @@ final cardSecretsForTests = ApprovalCardSecrets.of(
   refuse: ApprovalCardSecret.parse('5ec2' * 16)!,
 )!;
 
+List<CardField> _field(String label, String value) => [
+  CardField.of(CardLabel.parse(label)!, value)!,
+];
+
 /// An approval card asking for [why], its buttons carrying
 /// [cardSecretsForTests].
-GrantToPost cardPostForTests(PostText why) {
-  final whatItDoes = PostText.parse('reads one file')!;
-  final change = PostText.parse('read notes.txt')!;
-  return _granted(
-    _shapeOf(
-      platform: 'pinned',
-      webRequests: _pinnedInBody,
-      fields: {
-        'channel': {'pinned': 'channel'},
-        for (final source in TextSource.values)
-          if (source != TextSource.post) source.wire: _text(source),
-        for (final button in CardButton.values)
-          button.wire: {'cardSecret': button.wire},
+ApprovalCardGrant cardPostForTests(PostText why) {
+  final shape = switch (_shapeOf(
+    platform: 'pinned',
+    webRequests: _pinnedInBody,
+    kind: {
+      'approvalCard': {
+        'escapeTables': {'none': <String, Object?>{}},
+        'body': {
+          'object': {
+            'channel': {'pinned': 'channel'},
+            'says': _cardWords(),
+            for (final button in CardButton.values)
+              button.wire: {'cardSecret': button.wire},
+          },
+        },
       },
-      maxRequestsPerPost: 1,
-    ),
-    pinned: 'C1',
+    },
+  )) {
+    final ApprovalCardShape shape => shape,
+    final other => throw StateError('$other is not a card'),
+  };
+  return switch (ApprovalCardGrant.of(
+    shape: shape,
+    to: PostEndpoint.of(shape.platform, {_channel: 'C1'})!,
+    asAccount: postingAs,
+    trajectory: trajectoryForTests,
     content: ApprovalCardContent.showing(
       why: why,
-      whatItDoes: whatItDoes,
-      change: change,
-    ),
-    bodies: [
-      {
-        'channel': 'C1',
-        'why': why.value,
-        'whatItDoes': whatItDoes.value,
-        'change': change.value,
-        for (final button in CardButton.values)
-          button.wire: {'cardSecret': button.wire},
-      },
-    ],
+      whatItDoes: _field('Effect', 'reads one file'),
+      change: _field('File', 'notes.txt'),
+    )!,
     cardSecrets: cardSecretsForTests,
-  );
+  )) {
+    CardGranted(:final grant) => grant,
+    CardNotGranted(:final why) => throw StateError('not granted: $why'),
+  };
 }
+
+/// How a card posted as a message is changed once it is answered.
+enum CardChangeForTests {
+  /// As Teams does: a PUT to an address that ends in the message's id, where
+  /// a 2xx alone says it was done.
+  putToTheMessage(messageId: '1712345678901'),
+
+  /// As Slack does: a POST that names the message in its body, where a 2xx's
+  /// `ok` says whether it was done.
+  postNamingTheMessage(messageId: '1712345678.000100');
+
+  const CardChangeForTests({required this.messageId});
+
+  /// The id the site gave the card when it was posted.
+  final String messageId;
+
+  Map<String, Object?> get _requests => switch (this) {
+    putToTheMessage => {
+      'method': 'put',
+      ..._webRequests('https://chat.example/v3/', [
+        {'literal': 'activities'},
+        _changedMessage,
+      ], chatReadingRule),
+    },
+    postNamingTheMessage => _webRequests('https://chat.example/api/', [
+      {'literal': 'chat.update'},
+    ], pinnedReadingRule),
+  };
+
+  /// The card [cardPostForTests] grants, changed to say Nick approved it.
+  AnsweredCardGrant get grant {
+    final card = cardPostForTests(cardAction.why);
+    final shape = switch (_shapeOf(
+      platform: 'pinned',
+      webRequests: _requests,
+      kind: {
+        'answeredCard': {
+          'escapeTables': {'none': <String, Object?>{}},
+          'body': {
+            'object': {
+              'channel': {'pinned': 'channel'},
+              if (this == postNamingTheMessage) 'ts': _changedMessage,
+              'says': _cardWords(
+                first: [
+                  {'result': _asWritten},
+                ],
+              ),
+            },
+          },
+        },
+      },
+    )) {
+      final AnsweredCardShape shape => shape,
+      final other => throw StateError('$other is not an answered card'),
+    };
+    return switch (AnsweredCardGrant.of(
+      shape: shape,
+      card: card,
+      posted: PostedMessage.answering(
+        card.to,
+        ServerAssignedMessageId.parse(messageId)!,
+      ),
+      result: CardApproved(CardPersonName.of('Nick')!),
+    )) {
+      AnsweredCardGranted(:final grant) => grant,
+      AnsweredCardNotGranted(:final why) => throw StateError(
+        'not granted: $why',
+      ),
+    };
+  }
+}
+
+/// A change to a card proposed earlier, once it closed.
+final changeCardAction = ChangeClosedApprovalCardAction(
+  cardProposal: EntryId.parse('d3' * 32)!,
+);
 
 /// An approval card for a proposal denied earlier.
 final cardAction = PostApprovalCardAction(
