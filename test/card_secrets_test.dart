@@ -17,8 +17,9 @@ import 'decisions_for_tests.dart';
 import 'start_driver.dart' show me;
 
 /// An approval card's buttons carry secrets, which may be only in the allow
-/// and in the request sent. Whatever the site answers, the card sent back
-/// included, neither the driver's log nor the outcome entry holds one.
+/// and in the request sent. Neither the driver's log nor the outcome entry holds
+/// one when a site sends the card back, or puts a secret where its reason is
+/// read. A secret where the message's id is read is not stopped.
 void main() {
   final secrets = [
     for (final button in CardButton.values) cardSecretsForTests[button].hex,
