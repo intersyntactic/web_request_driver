@@ -156,27 +156,39 @@ packages:
   is_account_vocabulary:
     dependency: "direct main"
     description:
-      name: is_account_vocabulary
-      sha256: e3135b29e6b889c95d2379a42368baf1baa6633603e28772fbacc660ae2041a2
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.0"
+      path: "."
+      ref: "514a5a9876c3a947a39356f54ba69315215de676"
+      resolved-ref: "514a5a9876c3a947a39356f54ba69315215de676"
+      url: "https://github.com/intersyntactic/account_vocabulary"
+    source: git
+    version: "0.3.0"
   is_action_vocabulary:
     dependency: "direct dev"
     description:
-      name: is_action_vocabulary
-      sha256: "77aa82330514d348a4087d6697edb21355370f1fa264c52da36428c523207ac2"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.4.1"
+      path: "."
+      ref: e38d8aad5a359cec17c51d632030f9f019f799e8
+      resolved-ref: e38d8aad5a359cec17c51d632030f9f019f799e8
+      url: "https://github.com/intersyntactic/action_vocabulary"
+    source: git
+    version: "0.6.0"
   is_agent_loop_entries:
     dependency: "direct dev"
     description:
-      name: is_agent_loop_entries
-      sha256: f65295400b5729b29b55ea35b7ff128e27cbd4c4ca7218016788eb51efe0da51
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.4.0"
+      path: "packages/entries"
+      ref: a17a86c6830963033ad51248be8b8c3f1fb3b34d
+      resolved-ref: a17a86c6830963033ad51248be8b8c3f1fb3b34d
+      url: "https://github.com/intersyntactic/agent_loop"
+    source: git
+    version: "0.6.0"
+  is_append_only_record:
+    dependency: "direct overridden"
+    description:
+      path: "packages/append_only_record"
+      ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      resolved-ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      url: "https://github.com/intersyntactic/logbook"
+    source: git
+    version: "0.1.0"
   is_content_id:
     dependency: "direct main"
     description:
@@ -188,51 +200,66 @@ packages:
   is_conversation_vocabulary:
     dependency: "direct main"
     description:
-      name: is_conversation_vocabulary
-      sha256: f441e1b4a28fcd2c8cc8b6920c15349b9f457a7049ef669475f7a69651b093c0
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.14.1"
+      path: "."
+      ref: d9c932c83a25792f917e002218494a51a7f745a5
+      resolved-ref: d9c932c83a25792f917e002218494a51a7f745a5
+      url: "https://github.com/intersyntactic/conversation_vocabulary"
+    source: git
+    version: "0.17.0"
   is_driver_unit_take_loop:
     dependency: "direct main"
     description:
-      name: is_driver_unit_take_loop
-      sha256: "233e11153f5dd9be6695dcb0f23d2d2b935a0308cfeb8c51f56b1cfdaa89f3ce"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.9.2"
+      path: "."
+      ref: bd4efe49ba7cd29510f4d7bbb0d3df7eb125ff77
+      resolved-ref: bd4efe49ba7cd29510f4d7bbb0d3df7eb125ff77
+      url: "https://github.com/intersyntactic/driver_unit_take_loop"
+    source: git
+    version: "0.11.0"
   is_driver_version_check:
     dependency: "direct main"
     description:
-      name: is_driver_version_check
-      sha256: ce232a2f0840405e630cd5d0852175bec0413d458ea8d7cc1eb22e00769c6c26
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.10.0"
-  is_file_request_vocabulary:
-    dependency: transitive
+      path: "."
+      ref: eee4484a9012a09c57c0fcbf99079615ba937fcd
+      resolved-ref: eee4484a9012a09c57c0fcbf99079615ba937fcd
+      url: "https://github.com/intersyntactic/driver_version_check"
+    source: git
+    version: "0.11.0"
+  is_driver_vocabulary:
+    dependency: "direct main"
     description:
-      name: is_file_request_vocabulary
-      sha256: "28c40e94164d616ad0da795e8ed11072f5e314abcbeb60ef5c2a36edaeee1048"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.9.0"
+      path: "."
+      ref: "3758bf699c48e96d546b98b324b16826532788a5"
+      resolved-ref: "3758bf699c48e96d546b98b324b16826532788a5"
+      url: "https://github.com/intersyntactic/driver_vocabulary"
+    source: git
+    version: "0.1.0"
+  is_file_request_vocabulary:
+    dependency: "direct overridden"
+    description:
+      path: "."
+      ref: "57b9ba01cb7189c3d5eca2767f34b15b4dc3f7bd"
+      resolved-ref: "57b9ba01cb7189c3d5eca2767f34b15b4dc3f7bd"
+      url: "https://github.com/intersyntactic/file_request_vocabulary"
+    source: git
+    version: "0.10.0"
   is_flight_director_entries:
     dependency: "direct main"
     description:
-      name: is_flight_director_entries
-      sha256: "76c377207ee17cfdb2a220d239a388b9c2a7f3f1c5c27d5d172e0ce944ba6e7f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.5.0"
+      path: "packages/entries"
+      ref: "18dec92ed8985cee6527271f5ca7a0350193cfc3"
+      resolved-ref: "18dec92ed8985cee6527271f5ca7a0350193cfc3"
+      url: "https://github.com/intersyntactic/flight_director"
+    source: git
+    version: "0.6.0"
   is_flight_rules:
     dependency: "direct dev"
     description:
-      name: is_flight_rules
-      sha256: "124e8a72ee0d2ba5c6008a706407a8ec9b8a7ab2aa3c2b2139d68c2ce0645f8a"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.33.1"
+      path: "."
+      ref: "9585770b64672e78945eabb86c411c68617931bd"
+      resolved-ref: "9585770b64672e78945eabb86c411c68617931bd"
+      url: "https://github.com/intersyntactic/flight_rules"
+    source: git
+    version: "0.34.0"
   is_folder_held_open:
     dependency: "direct main"
     description:
@@ -241,62 +268,78 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.2.0"
-  is_logbook:
-    dependency: "direct dev"
-    description:
-      name: is_logbook
-      sha256: "578ed0a0bed9b269d4de264e933619554674180fdcd99ca07b34ede6dc541f22"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.17.4"
   is_logbook_client:
     dependency: "direct main"
     description:
-      name: is_logbook_client
-      sha256: "9a1ca891cba89ec799840c8464252c285c64a972833969f95d22c18b47ac2317"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.16.0"
+      path: "packages/client"
+      ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      resolved-ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      url: "https://github.com/intersyntactic/logbook"
+    source: git
+    version: "0.17.0"
+  is_logbook_service:
+    dependency: "direct dev"
+    description:
+      path: "packages/service"
+      ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      resolved-ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      url: "https://github.com/intersyntactic/logbook"
+    source: git
+    version: "0.18.0"
   is_logbook_vocabulary:
     dependency: "direct main"
     description:
-      name: is_logbook_vocabulary
-      sha256: "651f2fd21c0dc868b165ceede7846136ae3a03f8b923e532e7ab56983014cbd1"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.11.0"
-  is_model_vocabulary:
-    dependency: transitive
+      path: "packages/vocabulary"
+      ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      resolved-ref: "738e0b3b61cf551be2ac86aa96519781c8d951a4"
+      url: "https://github.com/intersyntactic/logbook"
+    source: git
+    version: "0.12.0"
+  is_media_type:
+    dependency: "direct overridden"
     description:
-      name: is_model_vocabulary
-      sha256: "2cac5f02765ed415b9e43714aea7eafa7fe82a383018dfa8f9bd602b8d33a503"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.10.0"
+      path: "."
+      ref: "9e8fa845f57ae1046d7dda0b38cc75186a2bb973"
+      resolved-ref: "9e8fa845f57ae1046d7dda0b38cc75186a2bb973"
+      url: "https://github.com/intersyntactic/media_type"
+    source: git
+    version: "0.1.0"
+  is_model_vocabulary:
+    dependency: "direct overridden"
+    description:
+      path: "."
+      ref: "78e12dfc34639cfe21451763da221cf546166a31"
+      resolved-ref: "78e12dfc34639cfe21451763da221cf546166a31"
+      url: "https://github.com/intersyntactic/model_vocabulary"
+    source: git
+    version: "0.11.1"
   is_node_vocabulary:
     dependency: "direct main"
     description:
-      name: is_node_vocabulary
-      sha256: "1b4dc782228a9224ba6cf8c6ce9ba8853cd49ace57f153b2a93c4a13ecc664d3"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.0"
+      path: "."
+      ref: b72c08e2b372c36e44e9b1444f9ef4c65dcf799b
+      resolved-ref: b72c08e2b372c36e44e9b1444f9ef4c65dcf799b
+      url: "https://github.com/intersyntactic/node_vocabulary"
+    source: git
+    version: "0.1.1"
   is_outcome_vocabulary:
     dependency: "direct main"
     description:
-      name: is_outcome_vocabulary
-      sha256: "4906262e203dc02422a5b2c07e54db0c26e0a996df389678cc6f985f6f5a72eb"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.5.0"
+      path: "."
+      ref: a82e572bfc2dc8f35704537974bb84537f9860c7
+      resolved-ref: a82e572bfc2dc8f35704537974bb84537f9860c7
+      url: "https://github.com/intersyntactic/outcome_vocabulary"
+    source: git
+    version: "0.6.0"
   is_program_request_vocabulary:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: is_program_request_vocabulary
-      sha256: "673d8cc5400d25559f854f8a00567f0ae1a3826861d472573a85128d00d8c87e"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.8.1"
+      path: "."
+      ref: "6dc1993c2fab2ce0b7f67065b100f1efcee93290"
+      resolved-ref: "6dc1993c2fab2ce0b7f67065b100f1efcee93290"
+      url: "https://github.com/intersyntactic/program_request_vocabulary"
+    source: git
+    version: "0.9.0"
   is_relative_path_vocabulary:
     dependency: "direct dev"
     description:
@@ -306,21 +349,22 @@ packages:
     source: hosted
     version: "0.2.2"
   is_tool_definition_vocabulary:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: is_tool_definition_vocabulary
-      sha256: "64ed1ed8b55415147ae2430fbf22c72e74527bc11002e214a4af9f5e9adbf552"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.13.2"
+      path: "."
+      ref: "9181e6f1ab54dcd596fb54f10427b862f5fc9cdb"
+      resolved-ref: "9181e6f1ab54dcd596fb54f10427b862f5fc9cdb"
+      url: "https://github.com/intersyntactic/tool_definition_vocabulary"
+    source: git
+    version: "0.14.1"
   is_tool_expression_vocabulary:
     dependency: transitive
     description:
       name: is_tool_expression_vocabulary
-      sha256: "7d99fdf846e9b0ac43eeb5283b4ef00f3a8e87e476a43520171d97ce281725c1"
+      sha256: d807890723898e6e429ef0bb3ded7d9b03ae6d12380d8d092014de0fdccf4cb5
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.0"
+    version: "0.4.0"
   is_trajectory_os_user_vocabulary:
     dependency: "direct main"
     description:
@@ -340,11 +384,12 @@ packages:
   is_unix_socket_user_check:
     dependency: "direct main"
     description:
-      name: is_unix_socket_user_check
-      sha256: "142f01783496e6b345a743e85c56f2045e5b30c949298a0a3df449b2c57bae1d"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.5.1"
+      path: "."
+      ref: "54277b21879544bc3b1b91831e6795ad84f891fa"
+      resolved-ref: "54277b21879544bc3b1b91831e6795ad84f891fa"
+      url: "https://github.com/intersyntactic/unix_socket_user_check"
+    source: git
+    version: "0.6.0"
   is_web_address_vocabulary:
     dependency: "direct main"
     description:
@@ -356,11 +401,12 @@ packages:
   is_web_request_vocabulary:
     dependency: "direct main"
     description:
-      name: is_web_request_vocabulary
-      sha256: "58561b3c590ff813957556e248fe3dd3290316a192703c9e683816e3792fb47a"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.14.0"
+      path: "."
+      ref: b7a6b73ce229a7365d24bedfc968180cd7258157
+      resolved-ref: b7a6b73ce229a7365d24bedfc968180cd7258157
+      url: "https://github.com/intersyntactic/web_request_vocabulary"
+    source: git
+    version: "0.15.0"
   lints:
     dependency: "direct dev"
     description:
