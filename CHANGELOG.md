@@ -15,6 +15,10 @@
   `PostToTake.sending`, a `PostSentAsWebRequests`, replaces `granted`, and
   `postInOrder` takes one. An approval card is a post like any other. A post
   that is bodies for a conversation is logged and not taken.
+- A notice that something was refused is taken and posted as a post is, from
+  the flight director's `RefusalNoticePermission`. Its outcome names the
+  entry that asked for the notice, so `WebActionToTake.asked` replaces
+  `proposed`.
 - On the r5 versions, with driver names from is_driver_vocabulary ^0.1.0.
 
 ## 0.22.3

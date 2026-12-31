@@ -9,6 +9,8 @@ import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show OtherDriverProcessServing, UnitRun;
 import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show WebDriver;
 import 'package:is_flight_rules/is_flight_rules.dart' show RefusedByRules;
+import 'package:is_flight_director_entries/is_flight_director_entries.dart'
+    show NoNoticeBecause, NoRefusalNotice;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show Kind, TakeBody, TakeNonce, UserId;
@@ -90,7 +92,7 @@ void main() {
       final action = read(decisionEntry(allow.body));
       expect(action, isA<FetchToTake>());
       final fetch = action! as FetchToTake;
-      expect(fetch.proposed, allow.proposed);
+      expect(fetch.asked, allow.proposed);
       expect(fetch.request.proposed.method, Method.get);
       expect(fetch.request.proposed.origin, api);
       expect(fetch.request.proposed.path, drive);
@@ -147,7 +149,7 @@ void main() {
     test('allowed web requests are each granted request, in order', () {
       final allow = decided(webRequestsOf([post('/one'), post('/two')]));
       final action = read(decisionEntry(allow.body))! as WebRequestsToTake;
-      expect(action.proposed, allow.proposed);
+      expect(action.asked, allow.proposed);
       expect(
         [for (final r in action.requests) r.proposed.path.value],
         ['/one', '/two'],
@@ -174,7 +176,7 @@ void main() {
         'order, with the reading rule the grant carries', () {
       final post = decided(postOf('one\ntwo'));
       final action = read(decisionEntry(post.body))! as PostToTake;
-      expect(action.proposed, post.proposed);
+      expect(action.asked, post.proposed);
       expect(
         [
           for (final r in action.sending.requests)
@@ -199,6 +201,44 @@ void main() {
       final action = read(decisionEntry(post.body))! as PostToTake;
       expect(action.sending.readingRule.toJson(), pinnedReadingRule.toJson());
       expect(logged, isEmpty);
+    });
+
+    group('leave to post a notice of a refusal', () {
+      final asked = EntryId.parse('f1' * 32)!;
+
+      test('is its granted request, answering the entry that asked', () {
+        final notice = noticeForTests(asked);
+        final action = read(decisionEntry(notice.toEntryBody()))! as PostToTake;
+        expect(action.asked, asked);
+        final request = action.requests.single.proposed;
+        expect('${request.origin}${request.path}', endsWith('/api/post'));
+        expect(request.account, postingAs);
+        expect(jsonDecode((request.body! as TextRequestBody).text), {
+          'channel': 'C1',
+          'text': noticeSentence,
+        });
+        expect(logged, isEmpty);
+      });
+
+      test('is not taken when it is another driver\'s, and says nothing', () {
+        final notice = noticeForTests(asked, driver: 'xflow-driver');
+        expect(read(decisionEntry(notice.toEntryBody())), isNull);
+        expect(logged, isEmpty);
+      });
+
+      test('is not there when nobody is to be told, and says nothing', () {
+        final none = NoRefusalNotice(asked, because: NoNoticeBecause.noRow);
+        expect(read(decisionEntry(none.toEntryBody())), isNull);
+        expect(logged, isEmpty);
+      });
+
+      test('is not taken when its line has been added to, and is logged', () {
+        final body = utf8.decode(noticeForTests(asked).toEntryBody());
+        final more = body.replaceFirst('{"notice"', '{"more":1,"notice"');
+        expect(more, isNot(body));
+        expect(read(decisionEntry(utf8.encode(more))), isNull);
+        expect(logged.single, contains('unreadable'));
+      });
     });
 
     test('an unreadable decision is not taken, and is logged', () {

@@ -337,6 +337,10 @@ the flight director recorded with it. The post stops at the first message
 that rule doesn't read as posted, and its outcome is the rule's reading:
 which messages posted, which were refused, and which may have.
 
+A notice that something was refused, whose every word is the flight
+director's, is taken and posted as a post is. No action was proposed for it,
+so its outcome names the entry that asked for the notice.
+
 Text from a site that JSON can't hold (a lone surrogate, written as a JSON
 escape, or a noncharacter) is kept with U+FFFD in its place, in a text
 body, the fields kept from a JSON body, a created id and a refusal's

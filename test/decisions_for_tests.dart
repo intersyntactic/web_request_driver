@@ -424,6 +424,55 @@ enum CardChangeForTests {
   }
 }
 
+/// The words of [noticeForTests].
+const noticeSentence = 'A reply was refused.';
+
+/// The flight director's leave to post a notice that something was refused,
+/// answering [asked], through the driver named [driver].
+RefusalNoticePermission noticeForTests(
+  EntryId asked, {
+  String driver = 'web-driver',
+}) {
+  final shape = switch (PostShape.fromJson(
+    JsonValue.parse({
+      'platform': 'pinned',
+      'driver': driver,
+      if (driver == 'web-driver')
+        'webRequests': _pinnedInBody
+      else
+        'toConversation': {'pinned': 'channel'},
+      'notice': {
+        'body': {
+          'object': {
+            'channel': {'pinned': 'channel'},
+            'text': {
+              'sentence': {'escape': <String, Object?>{}, 'maxLength': 200},
+            },
+          },
+        },
+      },
+    }),
+  )) {
+    final NoticeShape shape => shape,
+    final other => throw StateError('$other is not a notice'),
+  };
+  return RefusalNoticePermission.of(
+    asked: asked,
+    grant: NoticeGrant.of(
+      shape: shape,
+      to: PostEndpoint.of(shape.platform, {_channel: 'C1'})!,
+      asAccount: postingAs,
+      trajectory: trajectoryForTests,
+      notice: RefusalNotice(
+        sentence: PostText.parse(noticeSentence)!,
+        turn: TurnAfterRefusal.ends,
+      ),
+    )!,
+    by: byRow,
+    validUntil: DateTime.utc(2099),
+  )!;
+}
+
 /// A change to a card proposed earlier, once it closed.
 final changeCardAction = ChangeClosedApprovalCardAction(
   cardProposal: EntryId.parse('d3' * 32)!,

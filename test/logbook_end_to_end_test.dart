@@ -7,7 +7,11 @@ import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_action_vocabulary/is_action_vocabulary.dart'
     show Action, FetchAction;
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
-    show ActionProposedByAgentLoop, ProposalOfAction, ProposedForTheModelCall;
+    show
+        ActionProposedByAgentLoop,
+        ProposalOfAction,
+        ProposedForTheModelCall,
+        RefusalNoticeAsked;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show PostSentAsWebRequests, PostedMessage;
@@ -86,10 +90,10 @@ void main() {
   late LogbookWriter writer;
   late LogbookReader reader;
   late _DriverProcess driverProcess;
-  final asked = <({Method method, Uri url, Map<String, String> headers})>[];
+  final requested = <({Method method, Uri url, Map<String, String> headers})>[];
 
   setUp(() async {
-    asked.clear();
+    requested.clear();
     driverProcess = _DriverProcess();
     // Unix socket paths are short (about 104 bytes on macOS).
     dir = Directory('/tmp').createTempSync('wdl');
@@ -98,7 +102,8 @@ void main() {
       SenderTable.parse(
         utf8.encode(
           '$user users-assigned-to-trajectory '
-          'action-proposed-by-agent-loop flight-director-decision-on-action take '
+          'action-proposed-by-agent-loop refusal-notice-asked '
+          'flight-director-decision-on-action take '
           'outcome-of-proposed-action driver-process-serving '
           'driver-version-expected\n'
           'reads: $user *\n'
@@ -145,6 +150,15 @@ void main() {
     throw StateError('the subscription to $kind ended');
   }
 
+  /// The trajectory these tests' actions are on, its users assigned.
+  Future<ObjectId> writeTrajectory() => write(
+    Kind.usersAssignedToTrajectory,
+    utf8.encode(
+      '{"trajectory":"${trajectoryForTests.hex}","mission":"${'b1' * 32}",'
+      '"loopUser":"$myUid","suit":"5004"}',
+    ),
+  );
+
   /// The trajectory, the loop's proposal of [action], and the flight
   /// director's allow of it, in order on one chain. Returns the proposal.
   Future<ObjectId> allowed(
@@ -154,13 +168,7 @@ void main() {
     ({SavesBodyToFile consent, NumberedSuit suit})? saves,
     ({SendsBuiltFile consent, NumberedSuit suit})? sends,
   }) async {
-    final trajectory = await write(
-      Kind.usersAssignedToTrajectory,
-      utf8.encode(
-        '{"trajectory":"${trajectoryForTests.hex}","mission":"${'b1' * 32}",'
-        '"loopUser":"$myUid","suit":"5004"}',
-      ),
-    );
+    final trajectory = await writeTrajectory();
     final proposal = await write(
       ActionProposedByAgentLoop.kind,
       utf8.encode(action.proposal(at: ProposedForTheModelCall.at(0))),
@@ -221,7 +229,7 @@ void main() {
     Uri url,
     Map<String, String> headers,
   ) async {
-    asked.add((method: method, url: url, headers: headers));
+    requested.add((method: method, url: url, headers: headers));
     return (
       status: status,
       body: Uint8List.fromList(utf8.encode(body)),
@@ -244,9 +252,9 @@ void main() {
     final out = fetchOf(api).outcomeFromJson(taken.result);
     final response = (out as Ran<WebResponse>).output as SuccessfulResponse;
     expect((response.body as TextBody).text, '{"id":"drive-1"}');
-    expect(asked.single.method, Method.get);
-    expect('${asked.single.url}', 'https://api.example/me/drive');
-    expect(asked.single.headers['authorization'], 'Bearer the-secret');
+    expect(requested.single.method, Method.get);
+    expect('${requested.single.url}', 'https://api.example/me/drive');
+    expect(requested.single.headers['authorization'], 'Bearer the-secret');
     // The secret is in no entry the logbook holds.
     final secret = utf8.encode('the-secret');
     for (final file in Directory('${dir.path}/j').listSync(recursive: true)) {
@@ -332,7 +340,7 @@ void main() {
           : answering(201, '', method, url, headers),
     );
 
-    expect([for (final a in asked) a.url.path], ['/one', '/two']);
+    expect([for (final a in requested) a.url.path], ['/one', '/two']);
     final out = requests.outcomeFromJson(taken.result);
     final stopped = out as StoppedPartway<List<WebResponse>>;
     expect(stopped.why, startsWith('request 2 of 3: 403'));
@@ -353,16 +361,16 @@ void main() {
     );
 
     expect(taken.proposed, EntryId.parse(proposal.hex));
-    expect({for (final a in asked) a.method}, {Method.post});
+    expect({for (final a in requested) a.method}, {Method.post});
     expect(
-      [for (final a in asked) '${a.url}'],
+      [for (final a in requested) '${a.url}'],
       [
         'https://chat.example/chats/1/messages',
         'https://chat.example/chats/1/messages',
       ],
     );
     expect(
-      {for (final a in asked) a.headers['authorization']},
+      {for (final a in requested) a.headers['authorization']},
       {'Bearer the-chat-secret'},
     );
     final out = post.outcomeFromJson(taken.result);
@@ -387,6 +395,38 @@ void main() {
       expect(stopped.done, isNull);
     },
   );
+
+  test('takes leave to post a notice of a refusal, posts it once as its '
+      'account, and names the entry that asked for it', () async {
+    final trajectory = await writeTrajectory();
+    final asked = await write(
+      RefusalNoticeAsked.kind,
+      RefusalNoticeAsked(EntryId.parse('d5' * 32)!).encode(),
+      after: trajectory,
+    );
+    final notice = noticeForTests(EntryId.parse(asked.hex)!);
+    await write(Kind.flightDirectorDecisionOnAction, notice.toEntryBody());
+    final sent = <Uint8List>[];
+    final taken = await takeOne(
+      (method, url, headers, body, maxBytes) =>
+          answering(200, '{"ok":true,"ts":"17.1"}', method, url, headers),
+      sentBytes: sent.add,
+    );
+
+    expect(taken.proposed, EntryId.parse(asked.hex));
+    expect(requested.single.method, Method.post);
+    expect('${requested.single.url}', 'https://chat.example/api/post');
+    expect(requested.single.headers['authorization'], 'Bearer the-chat-secret');
+    expect(jsonDecode(utf8.decode(sent.single)), {
+      'channel': 'C1',
+      'text': noticeSentence,
+    });
+    final out = postOf(noticeSentence).outcomeFromJson(taken.result);
+    expect(
+      [for (final m in (out as Ran<List<PostedMessage>>).output) m.id.value],
+      ['17.1'],
+    );
+  });
 
   group('a change to an answered card, over TLS to a site on this machine', () {
     late TestCertificates certificates;
@@ -696,7 +736,7 @@ void main() {
           },
         );
         expect(put.outcomeFromJson(taken.result), isA<NothingRan>());
-        expect(asked, isEmpty);
+        expect(requested, isEmpty);
         expect(sent, isEmpty);
       },
     );
@@ -713,7 +753,7 @@ void main() {
       final out = toFile().outcomeFromJson(taken.result);
       expect(out, isA<NothingRan>());
       expect((out as NothingRan).why, contains('fetched folder'));
-      expect(asked, isEmpty);
+      expect(requested, isEmpty);
     });
   });
 }

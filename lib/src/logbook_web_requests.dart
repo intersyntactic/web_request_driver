@@ -5,6 +5,7 @@ import 'package:checked_json/checked_json.dart'
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         PostBodiesToConversation,
+        PostSending,
         PostSentAsWebRequests,
         PostedMessage,
         encodePostedMessage;
@@ -25,10 +26,11 @@ import 'web_request_sender.dart' show WebRequestSender, neverThrowing;
 /// decision entry holds it: exactly the granted requests, each bound to its
 /// redirect rule, never the proposal's.
 sealed class WebActionToTake {
-  const WebActionToTake(this.proposed);
+  const WebActionToTake(this.asked);
 
-  /// The proposal the decision answers, which the outcome names.
-  final EntryId proposed;
+  /// The entry the decision answers, which the outcome names: the proposal of
+  /// the action, or for a notice of a refusal the entry that asked for one.
+  final EntryId asked;
 
   /// Sends this action's requests through [web].
   Future<Outcome<WebOutput>> carryOut(CarriesOutWebRequests web);
@@ -47,18 +49,33 @@ sealed class WebActionToTake {
   }) {
     if (entry.kind != Kind.flightDirectorDecisionOnAction) return null;
     final ReadForDriver decided;
+    final RefusalNoticePermission? notice;
     try {
       decided = FlightDirectorDecisionOnAction.readForDriver(
         entry.body,
         WebDriver.web,
       );
+      notice = switch (decided) {
+        NotForThisDriver() => RefusalNoticePermission.readForDriver(
+          entry.body,
+          WebDriver.web,
+        ),
+        ForThisDriver() => null,
+      };
     } on FormatException catch (e) {
       log('decision ${entry.id.hex}: unreadable: ${e.message}');
       return null;
     }
     switch (decided) {
       case NotForThisDriver():
-        return null;
+        return switch (notice) {
+          null => null,
+          RefusalNoticePermission(:final asked, :final grant) => _post(
+            asked,
+            grant.sending,
+            log: log,
+          ),
+        };
       case ForThisDriver(:final entry, :final allow):
         switch (allow) {
           case AllowedFetch(:final granted):
@@ -68,16 +85,7 @@ sealed class WebActionToTake {
               for (final r in granted.requests) r.request,
             ]);
           case AllowedPost(:final granted):
-            switch (granted.sending) {
-              case final PostSentAsWebRequests sending:
-                return PostToTake(entry.proposed, sending);
-              case PostBodiesToConversation():
-                log(
-                  'decision ${entry.proposed.hex}: a post to the web driver '
-                  'that is not web requests',
-                );
-                return null;
-            }
+            return _post(entry.proposed, granted.sending, log: log);
           case AllowedRead() ||
               AllowedReadBytes() ||
               AllowedWrite() ||
@@ -91,11 +99,30 @@ sealed class WebActionToTake {
         }
     }
   }
+
+  /// The post the decision answering [asked] lets out as [sending]; null, with
+  /// why given to [log], when it isn't web requests.
+  static WebActionToTake? _post(
+    EntryId asked,
+    PostSending sending, {
+    required void Function(String line) log,
+  }) {
+    switch (sending) {
+      case final PostSentAsWebRequests sending:
+        return PostToTake(asked, sending);
+      case PostBodiesToConversation():
+        log(
+          'decision ${asked.hex}: a post to the web driver '
+          'that is not web requests',
+        );
+        return null;
+    }
+  }
 }
 
 /// A fetch: one GET.
 final class FetchToTake extends WebActionToTake {
-  const FetchToTake(super.proposed, this.request);
+  const FetchToTake(super.asked, this.request);
 
   final GrantedRequest request;
 
@@ -109,7 +136,7 @@ final class FetchToTake extends WebActionToTake {
 
 /// Requests that change something, sent in order ([sendInOrder]).
 final class WebRequestsToTake extends WebActionToTake {
-  WebRequestsToTake(super.proposed, List<GrantedRequest> requests)
+  WebRequestsToTake(super.asked, List<GrantedRequest> requests)
     : requests = List.unmodifiable(requests);
 
   @override
@@ -120,11 +147,12 @@ final class WebRequestsToTake extends WebActionToTake {
       _mapped(await sendInOrder(web, requests), SentInOrder.new);
 }
 
-/// A post into the trajectory's own conversation: exactly the granted
+/// A post into the trajectory's own conversation, or our own notice there
+/// that something was refused: exactly the granted
 /// requests, sent in order, read back as the messages they posted by the
 /// shape's own reading rule ([postInOrder]).
 final class PostToTake extends WebActionToTake {
-  const PostToTake(super.proposed, this.sending);
+  const PostToTake(super.asked, this.sending);
 
   final PostSentAsWebRequests sending;
 
@@ -334,7 +362,7 @@ final class WebRequestTakeEntries
     body: utf8.encode(
       jsonEncode(
         outcomeOfProposedActionToJson(
-          action.proposed,
+          action.asked,
           recordable(outcome, (output) => output.toJson(), _log),
         ),
       ),
