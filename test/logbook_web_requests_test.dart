@@ -234,7 +234,7 @@ void main() {
 
       test('is not taken when its line has been added to, and is logged', () {
         final body = utf8.decode(noticeForTests(asked).toEntryBody());
-        final more = body.replaceFirst('{"notice"', '{"more":1,"notice"');
+        final more = body.replaceFirst('{"by"', '{"more":1,"by"');
         expect(more, isNot(body));
         expect(read(decisionEntry(utf8.encode(more))), isNull);
         expect(logged.single, contains('unreadable'));
