@@ -175,8 +175,8 @@ packages:
     dependency: "direct dev"
     description:
       path: "packages/entries"
-      ref: a17a86c6830963033ad51248be8b8c3f1fb3b34d
-      resolved-ref: a17a86c6830963033ad51248be8b8c3f1fb3b34d
+      ref: bd8e311b0a9acdb7e1999608179901cc45f78033
+      resolved-ref: bd8e311b0a9acdb7e1999608179901cc45f78033
       url: "https://github.com/intersyntactic/agent_loop"
     source: git
     version: "0.6.0"
@@ -246,8 +246,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/entries"
-      ref: "18dec92ed8985cee6527271f5ca7a0350193cfc3"
-      resolved-ref: "18dec92ed8985cee6527271f5ca7a0350193cfc3"
+      ref: ef084831f386446e50119468fe2865bd97da7971
+      resolved-ref: ef084831f386446e50119468fe2865bd97da7971
       url: "https://github.com/intersyntactic/flight_director"
     source: git
     version: "0.6.0"
@@ -255,8 +255,8 @@ packages:
     dependency: "direct dev"
     description:
       path: "."
-      ref: "9585770b64672e78945eabb86c411c68617931bd"
-      resolved-ref: "9585770b64672e78945eabb86c411c68617931bd"
+      ref: fcb7f82ad92fafd4d5349d3cee846a31f778b37e
+      resolved-ref: fcb7f82ad92fafd4d5349d3cee846a31f778b37e
       url: "https://github.com/intersyntactic/flight_rules"
     source: git
     version: "0.34.0"
