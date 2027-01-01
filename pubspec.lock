@@ -382,7 +382,7 @@ packages:
     source: hosted
     version: "0.1.1"
   is_unix_socket_user_check:
-    dependency: "direct main"
+    dependency: "direct overridden"
     description:
       path: "."
       ref: "54277b21879544bc3b1b91831e6795ad84f891fa"

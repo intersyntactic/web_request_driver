@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.23.0
+## 0.24.0
 
 - The body of a response refusing a request that changes something is no
   longer logged. A site can repeat what it was sent, and an approval card's
@@ -20,6 +20,14 @@
   entry that asked for the notice, so `WebActionToTake.asked` replaces
   `proposed`.
 - On the r5 versions, with driver names from is_driver_vocabulary ^0.1.0.
+
+## 0.23.0
+
+- The driver takes its work from the logbook alone. Serving requests on a
+  Unix socket is gone: `WebRequestDriver`, and the service's
+  `WEB_REQUEST_DRIVER_SOCKET` and `WEB_REQUEST_DRIVER_CALLER`. The service
+  exits 78 when `DRIVER_NAME` is unset, where before it served the socket.
+- No longer on is_unix_socket_user_check.
 
 ## 0.22.3
 

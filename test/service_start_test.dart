@@ -68,17 +68,6 @@ void main() {
       'INVOCATION_ID': 'not-a-run',
       ...sockets,
     }, 'INVOCATION_ID is not a run id');
-    for (final name in [
-      'WEB_REQUEST_DRIVER_SOCKET',
-      'WEB_REQUEST_DRIVER_CALLER',
-    ]) {
-      refuses('with $name set too', {
-        'DRIVER_NAME': 'web-driver',
-        'INVOCATION_ID': run,
-        name: 'x',
-        ...sockets,
-      }, '$name is set with DRIVER_NAME');
-    }
     refuses('without a logbook socket', {
       'DRIVER_NAME': 'web-driver',
       'INVOCATION_ID': run,
@@ -93,12 +82,10 @@ void main() {
     'PATH': '/nonexistent',
   }, 'id could not run');
 
-  refuses(
-    'with DRIVER_NAME unset, it serves the socket, which needs its own '
-        'variables',
-    {...sockets, 'INVOCATION_ID': run},
-    'WEB_REQUEST_DRIVER_SOCKET is not set',
-  );
+  refuses('with DRIVER_NAME unset, it will not start', {
+    ...sockets,
+    'INVOCATION_ID': run,
+  }, 'DRIVER_NAME is not set');
 
   /// The first line the service says when taking from the logbook under
   /// [env], after which it is stopped and must exit 0.

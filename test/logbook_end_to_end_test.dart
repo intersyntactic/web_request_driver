@@ -39,7 +39,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
 import 'decisions_for_tests.dart';
-import 'start_driver.dart';
+import 'sender_for_tests.dart';
 import 'test_certificates.dart';
 
 /// A driver process as the logbook sees it: this test's own, until [ended].

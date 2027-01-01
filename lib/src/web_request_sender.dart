@@ -12,13 +12,12 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
 import 'credential.dart';
+import 'http_call.dart';
 import 'suit_files.dart';
-import 'web_request_driver.dart';
 
 /// Carries out granted web requests under named accounts. It holds each
-/// account's secret, so it runs only in the driver's own process; both the
-/// socket ([WebRequestDriver]) and the logbook's take loop hand it what
-/// the flight director granted.
+/// account's secret, so it runs only in the driver's own process, where the
+/// logbook's take loop hands it what the flight director granted.
 final class WebRequestSender implements CarriesOutWebRequests {
   /// Sends under [accounts]. [http], [now] and [log] are `dart:io`'s, the
   /// clock's and silence by default; [files] are the suits' folders under

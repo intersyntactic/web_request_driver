@@ -14,7 +14,7 @@ import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:test/test.dart';
 
 import 'decisions_for_tests.dart';
-import 'start_driver.dart' show me;
+import 'sender_for_tests.dart' show me;
 
 /// An approval card's buttons carry secrets, which may be only in the allow
 /// and in the request sent. Neither the driver's log nor the outcome entry holds

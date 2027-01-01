@@ -12,7 +12,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
 import 'decisions_for_tests.dart';
-import 'start_driver.dart';
+import 'sender_for_tests.dart';
 
 /// A site's text holding what no JSON a logbook entry holds may: a
 /// noncharacter sent as UTF-8, and a lone surrogate written as a JSON
@@ -44,7 +44,7 @@ void main() {
   setUp(() async {
     status = 200;
     body = '';
-    driver = await startDriver(
+    driver = senderFor(
       accounts,
       http: (method, url, headers, sent, _) async => (
         status: status,
@@ -64,7 +64,7 @@ void main() {
     keeps: keeps,
   );
 
-  /// [fetch] carried out over the socket, then a plain one, which answers
+  /// [fetch] carried out, then a plain one, which answers
   /// only when the driver is still up.
   Future<Outcome<WebResponse>> carriedOutThenStillUp(
     GrantedRequest request,
@@ -216,8 +216,8 @@ void main() {
       expect(out.done, isNull);
     });
 
-    test('one where nothing ran stays nothing ran, its why cleaned, on the '
-        'socket too', () {
+    test('one where nothing ran stays nothing ran, its why cleaned, '
+        'and is logged', () {
       final logged = <String>[];
       final json = recordable<WebResponse>(
         const NothingRan('a why with a $nonCharacter in it'),
