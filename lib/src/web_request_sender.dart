@@ -174,7 +174,6 @@ final class WebRequestSender implements CarriesOutWebRequests {
         ? maxBodyBytes
         : min(maxBodyBytes, saves.grant.consent.mostBytes);
     final url = _url(request);
-    if (url == null) return NothingRan('path leaves ${request.origin}');
     final account = request.account;
     final credential = account == null ? null : _accounts[account];
     if (account != null && credential == null) {
@@ -669,14 +668,18 @@ final class WebRequestSender implements CarriesOutWebRequests {
       ? reason
       : '${replaceNonInterchangeCharacters(reason.substring(0, 200))}…';
 
-  /// [ProposedRequest.path] appended to its origin, or null when the result
-  /// names another site. [WebPath] already cannot, so this is the backstop
-  /// for the one place a secret would follow the request somewhere it was
-  /// not decided to go.
-  static Uri? _url(ProposedRequest request) {
-    final url = Uri.tryParse('${request.origin}${request.path.value}');
-    if (url == null || Origin.parse(url.origin) != request.origin) return null;
-    return url;
+  /// [request]'s address: its origin with its path, and query when it has
+  /// one, set in their own places, so neither can name another site. A
+  /// [WebPath] is what a URI parser leaves as it is, so it is sent as written.
+  static Uri _url(ProposedRequest request) {
+    final path = request.path.value;
+    final queryAt = path.indexOf('?');
+    return queryAt < 0
+        ? request.origin.value.replace(path: path)
+        : request.origin.value.replace(
+            path: path.substring(0, queryAt),
+            query: path.substring(queryAt + 1),
+          );
   }
 
   static Object? _json(String body) {
