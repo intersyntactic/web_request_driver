@@ -19,6 +19,11 @@
   the flight director's `RefusalNoticePermission`. Its outcome names the
   entry that asked for the notice, so `WebActionToTake.asked` replaces
   `proposed`.
+- When a token is refused, its service's answer is no longer logged, nor its
+  `error` recorded as it came: the request carries the account's secret, and
+  an answer can repeat it. The log has the status, the error when it is one
+  OAuth 2 lists, and Microsoft's `error_codes`. The outcome has the status and
+  that error. Microsoft's explanation and trace id are no longer kept.
 - On the r5 versions, with driver names from is_driver_vocabulary ^0.1.0.
 
 ## 0.23.0

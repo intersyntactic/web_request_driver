@@ -14,6 +14,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'credential.dart';
 import 'http_call.dart';
 import 'suit_files.dart';
+import 'token_refusal.dart';
 
 /// Carries out granted web requests under named accounts. It holds each
 /// account's secret, so it runs only in the driver's own process, where the
@@ -51,9 +52,9 @@ final class WebRequestSender implements CarriesOutWebRequests {
 
   /// For whoever runs the driver, not the logbook: one line per 2xx (site,
   /// status, created id), and why a request was refused: the body of a GET's
-  /// non-2xx response or of a token the account service would not issue, and
-  /// for a request that changes something only the site's code word, since
-  /// its response can repeat what was sent.
+  /// non-2xx response, and only the site's code word for a request that
+  /// changes something, or a [TokenRefusal] for a token not issued, since
+  /// those responses can repeat what was sent.
   final void Function(String line) _log;
 
   static void _silent(String _) {}
@@ -639,12 +640,11 @@ final class WebRequestSender implements CarriesOutWebRequests {
     if (bytes == null) throw _TokenRefused('token: response too large');
     final body = utf8.decode(bytes, allowMalformed: true);
     if (r.status != 200) {
-      // A refusal's body is the service's error, never the token: a 200's
-      // body is not logged, since that is where the token is.
-      _log('token from ${app.tokenUrl.host} ${r.status}: ${_clip(body)}');
-      final error = _word(_oauthError.read(body));
+      final refusal = TokenRefusal.read(body);
+      _log('token from ${app.tokenUrl.host} ${r.status}: $refusal');
+      final reason = refusal.reason;
       throw _TokenRefused(
-        'token: ${r.status}${error == null ? '' : ' $error'}',
+        'token: ${r.status}${reason == null ? '' : ' $reason'}',
       );
     }
     return switch (_json(body)) {
@@ -664,19 +664,6 @@ final class WebRequestSender implements CarriesOutWebRequests {
   /// Longer than any token service issues, and short enough that
   /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
   static const _longestTokenLife = 24 * 60 * 60;
-
-  /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
-  /// protocol's own, so every token service gives it.
-  static final _oauthError = ResponseField.parse('error')!;
-
-  /// A reason short enough to keep for good; a field that holds more than a
-  /// word or two was named by mistake. A cut between the two halves of a
-  /// surrogate pair leaves U+FFFD, never half a character.
-  static String? _word(String? reason) => reason == null
-      ? null
-      : reason.length <= 200
-      ? reason
-      : '${replaceNonInterchangeCharacters(reason.substring(0, 200))}…';
 
   /// [ProposedRequest.path] appended to its origin, or null when the result
   /// names another site. [WebPath] already cannot, so this is the backstop

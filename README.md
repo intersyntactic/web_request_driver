@@ -62,13 +62,15 @@ reads `DRIVER_NAME`, `INVOCATION_ID`, the logbook's two sockets and
 
 6. **It says why a destination refused.** A failure moves a piece of
    information of its own: why. A `400`'s body names the problem, and a
-   refused token's names the cause (`AADSTS7000215` is a wrong secret).
+   refused token's gives the cause as a number (`7000215` is a wrong secret).
    The logbook keeps what it's given for good, so it gets **a word, not the
    body**. `UnsuccessfulResponse.refusedBecause` is the one field the account
    names as its reason, such as `error.code` → `ConversationNotFound`. A
-   refused token's `NothingRan` reason carries OAuth's own `error` code, such
-   as `invalid_client`. A GET's or a
-   token's whole body goes only to the driver's log, for whoever runs it.
+   refused token's `NothingRan` reason carries OAuth's own `error`, such as
+   `invalid_client`, when it is one the standard lists. The log adds only the
+   status and Microsoft's `error_codes`, never the rest of the token service's
+   answer, which can repeat the account's secret. A GET's whole body goes only
+   to the driver's log, for whoever runs it.
    The body answering a request that changes something is never logged,
    since a site can repeat what it was sent and an approval card's buttons
    carry secrets: the log gets the reason alone, when it is a code word of

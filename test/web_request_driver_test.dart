@@ -430,6 +430,85 @@ void main() {
     expect(log.single, isNot(contains('s3cret')));
   });
 
+  group('a token service\'s answer refusing a token', () {
+    Future<({String logged, String why})> refused(
+      int status,
+      String Function(String sent) body,
+    ) async {
+      final log = <String>[];
+      final d = senderFor(
+        {bot: app},
+        log: log.add,
+        http: (_, _, _, sent, _) async => answer(status, body(sent)),
+      );
+      final out = await d.carryOutWebRequest(post(account: bot));
+      return (logged: log.single, why: (out as NothingRan).why);
+    }
+
+    for (final (where, body) in <(String, String Function(String))>[
+      ('a page', (sent) => '<p>$sent</p>'),
+      ('its error', (sent) => jsonEncode({'error': sent})),
+      ('its error, alone', (_) => jsonEncode({'error': 's3cret'})),
+      (
+        'its explanation',
+        (sent) =>
+            jsonEncode({'error': 'invalid_client', 'error_description': sent}),
+      ),
+      (
+        'its codes',
+        (sent) => jsonEncode({
+          'error': 'invalid_client',
+          'error_codes': [sent, 's3cret'],
+        }),
+      ),
+      ('a list', (sent) => jsonEncode([sent])),
+    ]) {
+      test('puts the secret in neither the log nor the outcome when it '
+          'repeats it in $where', () async {
+        final ran = await refused(400, (sent) {
+          expect(sent, contains('s3cret'), reason: 'it was sent');
+          return body(sent);
+        });
+        expect(ran.logged, startsWith('token from auth.example 400: '));
+        expect(ran.logged, isNot(contains('s3cret')));
+        expect(ran.why, isNot(contains('s3cret')));
+      });
+    }
+
+    for (final (body, logged, why) in [
+      (
+        '{"error":"invalid_client","error_codes":[7000222],'
+            '"error_description":"expired","trace_id":"t"}',
+        'invalid_client, codes 7000222',
+        'token: 401 invalid_client',
+      ),
+      (
+        '{"error":"interaction_required"}',
+        'an error not on the list',
+        'token: 401 an error not on the list',
+      ),
+      (
+        '{"error":7}',
+        'an error not on the list',
+        'token: 401 an error not on the list',
+      ),
+      ('{}', 'no error given', 'token: 401'),
+      ('', 'no error given', 'token: 401'),
+      (
+        '{"error":"invalid_scope","error_codes":'
+            '[1.5,-1,0,99999999,100000000,70011]}',
+        'invalid_scope, codes 99999999',
+        'token: 401 invalid_scope',
+      ),
+    ]) {
+      test('is logged as "$logged" for $body', () async {
+        final ran = await refused(401, (_) => body);
+        expect(ran.logged, 'token from auth.example 401: $logged');
+        expect(ran.why, endsWith(why));
+      });
+    }
+  });
+
   test(
     'logs one line for a send that succeeds, never its path or body',
     () async {
