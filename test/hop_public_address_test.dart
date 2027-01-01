@@ -6,7 +6,7 @@ import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
-import 'start_driver.dart';
+import 'sender_for_tests.dart';
 
 /// A hop under [RedirectsToAnyPublicSite], through the driver and the real
 /// [httpCall] with real sockets: names come from a fake lookup, and ::1
@@ -55,11 +55,8 @@ void main() {
             _ => InternetAddress.loopbackIPv6,
           },
     ];
-    final socket = await freshSocket();
-    final started = await WebRequestDriver.start(
+    driver = WebRequestSender(
       const {},
-      caller: me,
-      socket: socket,
       http: (request, maxBytes) => httpCall(
         request,
         maxBytes,
@@ -67,8 +64,6 @@ void main() {
         isNotPublic: (raw) => raw.length == 4,
       ),
     );
-    addTearDown(started.close);
-    driver = CallerOverSocket(socket);
   });
 
   tearDown(() async {

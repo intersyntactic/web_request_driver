@@ -338,7 +338,7 @@ packages:
     source: hosted
     version: "0.1.1"
   is_unix_socket_user_check:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: is_unix_socket_user_check
       sha256: "142f01783496e6b345a743e85c56f2045e5b30c949298a0a3df449b2c57bae1d"

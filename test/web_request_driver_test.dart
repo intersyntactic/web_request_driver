@@ -13,7 +13,7 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_driver/is_web_request_driver.dart';
 import 'package:test/test.dart';
 
-import 'start_driver.dart';
+import 'sender_for_tests.dart';
 
 final api = Origin.parse('https://api.example')!;
 final bot = Account.parse('some-bot')!;
@@ -74,7 +74,7 @@ void main() {
   Iterable<Call> tokenCalls() =>
       calls.where((c) => c.url.host == 'auth.example');
 
-  Future<CarriesOutWebRequests> driver() => startDriver(
+  CarriesOutWebRequests driver() => senderFor(
     {bot: app},
     now: () => clock,
     http: (method, url, headers, body, _) async {
@@ -116,7 +116,7 @@ void main() {
   });
 
   test('signs with a client-credentials token and reads created', () async {
-    final out = await (await driver()).carryOutWebRequest(post(account: bot));
+    final out = await driver().carryOutWebRequest(post(account: bot));
     final sent = successful(out);
     expect(sent.status.code, 201);
     expect(sent.created, CreatedId.parse('1:abc'));
@@ -125,7 +125,7 @@ void main() {
   });
 
   test('keeps a token until five minutes before it expires', () async {
-    final d = await driver();
+    final d = driver();
     await d.carryOutWebRequest(post(account: bot));
     clock = clock.add(const Duration(minutes: 54));
     await d.carryOutWebRequest(post(account: bot));
@@ -136,7 +136,7 @@ void main() {
   });
 
   test('concurrent sends share one token fetch', () async {
-    final d = await driver();
+    final d = driver();
     await Future.wait([
       for (var i = 0; i < 5; i++) d.carryOutWebRequest(post(account: bot)),
     ]);
@@ -147,7 +147,7 @@ void main() {
     final other = grantedWholeSite(
       ProposedRequest.get(Origin.parse('https://example.com')!, account: bot),
     );
-    expect(await (await driver()).carryOutWebRequest(other), isA<NothingRan>());
+    expect(await driver().carryOutWebRequest(other), isA<NothingRan>());
     expect(calls, isEmpty);
   });
 
@@ -170,11 +170,11 @@ void main() {
     /// A driver whose site answers every request with [status] and
     /// [body], or no body past the call's limit, as the real call does.
     /// [whileAnswering] runs after the request is sent, before its answer.
-    Future<CarriesOutWebRequests> answering(
+    CarriesOutWebRequests answering(
       int status,
       String body, {
       void Function()? whileAnswering,
-    }) => startDriver(
+    }) => senderFor(
       {},
       files: files,
       sentBytes: sent.add,
@@ -219,10 +219,10 @@ void main() {
 
     test('saves a fetched body under its sha256, and answers only its name, '
         'size and type', () async {
-      final out = await (await answering(
+      final out = await answering(
         200,
         'a document',
-      )).carryOutWebRequest(toFile());
+      ).carryOutWebRequest(toFile());
       final id = ObjectId.of(utf8.encode('a document'));
       final saved = successful(out).savedFile!;
       expect(saved.sha256, id);
@@ -233,19 +233,19 @@ void main() {
     });
 
     test('stops a body over the grant\'s cap, saving nothing', () async {
-      final out = await (await answering(
+      final out = await answering(
         200,
         'more than four',
-      )).carryOutWebRequest(toFile(mostBytes: 4));
+      ).carryOutWebRequest(toFile(mostBytes: 4));
       expect(out, isA<StoppedPartway<WebResponse>>());
       expect(fetchedNames(), isEmpty);
     });
 
     test('saves nothing from a refusal, and answers it as one', () async {
-      final out = await (await answering(
+      final out = await answering(
         404,
         'not found',
-      )).carryOutWebRequest(toFile());
+      ).carryOutWebRequest(toFile());
       expect(out, isA<Ran<WebResponse>>());
       expect((out as Ran<WebResponse>).output, isA<UnsuccessfulResponse>());
       expect(fetchedNames(), isEmpty);
@@ -253,10 +253,7 @@ void main() {
 
     test('sends nothing when the suit\'s folder is not there', () async {
       files.fetchedFolder(suit).deleteSync();
-      final out = await (await answering(
-        200,
-        'x',
-      )).carryOutWebRequest(toFile());
+      final out = await answering(200, 'x').carryOutWebRequest(toFile());
       expect(out, isA<NothingRan>());
       expect(calls, isEmpty);
       expect(files.fetchedFolder(suit).existsSync(), isFalse);
@@ -265,13 +262,13 @@ void main() {
     test('stops, the fetch done, saving nothing into a folder made again for '
         'the suit\'s next trajectory while the fetch ran', () async {
       final fetched = files.fetchedFolder(suit);
-      final out = await (await answering(
+      final out = await answering(
         200,
         'x',
         whileAnswering: () => fetched
           ..deleteSync(recursive: true)
           ..createSync(),
-      )).carryOutWebRequest(toFile());
+      ).carryOutWebRequest(toFile());
       expect(out, isA<StoppedPartway<WebResponse>>());
       expect(calls, hasLength(1));
       expect(fetchedNames(), isEmpty);
@@ -281,10 +278,10 @@ void main() {
       final bytes = utf8.encode('built bytes');
       final id = ObjectId.of(bytes);
       File('${files.builtFolder(suit).path}/${id.hex}').writeAsBytesSync(bytes);
-      final out = await (await answering(
+      final out = await answering(
         201,
         '{}',
-      )).carryOutWebRequest(sendingFile(id));
+      ).carryOutWebRequest(sendingFile(id));
       expect(successful(out).status.code, 201);
       expect(sent.single, bytes);
       expect(calls.single.headers['content-type'], docx.value);
@@ -295,10 +292,10 @@ void main() {
       final id = ObjectId.of(utf8.encode('what was built'));
       File('${files.builtFolder(suit).path}/${id.hex}')
           .writeAsStringSync('swapped in');
-      final out = await (await answering(
+      final out = await answering(
         201,
         '{}',
-      )).carryOutWebRequest(sendingFile(id));
+      ).carryOutWebRequest(sendingFile(id));
       expect(out, isA<NothingRan>());
       expect(calls, isEmpty);
     });
@@ -308,7 +305,7 @@ void main() {
       final bytes = utf8.encode('twelve bytes');
       final id = ObjectId.of(bytes);
       File('${files.builtFolder(suit).path}/${id.hex}').writeAsBytesSync(bytes);
-      final d = await answering(201, '{}');
+      final d = answering(201, '{}');
       expect(
         await d.carryOutWebRequest(sendingFile(id, mostBytes: 11)),
         isA<NothingRan>(),
@@ -323,9 +320,47 @@ void main() {
     });
   });
 
+  test('an error it did not foresee may have reached the site, says only its '
+      'type, and the next request is sent', () async {
+    final log = <String>[];
+    var sends = 0;
+    final d = senderFor(
+      {bot: app},
+      now: () => clock,
+      log: log.add,
+      http: (_, url, headers, _, _) async {
+        if (url.host == 'auth.example') {
+          return answer(200, '{"access_token":"t0ken","expires_in":3600}');
+        }
+        if (sends++ == 0) throw StateError('saw ${headers['authorization']}');
+        return answer(201, '{"id":"1"}');
+      },
+    );
+    final failed = await d.carryOutWebRequest(post(account: bot));
+    expect((failed as StoppedPartway<WebResponse>).done, isNull);
+    expect(failed.why, isNot(contains('t0ken')));
+    expect(log.join('\n'), contains('StateError'));
+    expect(log.join('\n'), isNot(contains('t0ken')));
+    expect(
+      successful(await d.carryOutWebRequest(post(account: bot))),
+      isNotNull,
+    );
+  });
+
+  test('a log that throws changes no answer', () async {
+    for (final status in [201, 400]) {
+      final d = senderFor(
+        const {},
+        log: (_) => throw StateError('log closed'),
+        http: (_, _, _, _, _) async => answer(status, '{}'),
+      );
+      expect(await d.carryOutWebRequest(post()), isA<Ran<WebResponse>>());
+    }
+  });
+
   test('refuses an account it does not hold', () async {
     expect(
-      await (await driver()).carryOutWebRequest(
+      await driver().carryOutWebRequest(
         post(account: Account.parse('nobody')!),
       ),
       isA<NothingRan>(),
@@ -334,13 +369,13 @@ void main() {
   });
 
   test('sends under no account without a credential', () async {
-    final out = await (await driver()).carryOutWebRequest(post());
+    final out = await driver().carryOutWebRequest(post());
     expect(successful(out).created, isNull);
     expect(calls.single.headers, isNot(contains('authorization')));
   });
 
   test('a refusal from the destination still ran, and made nothing', () async {
-    final d = await startDriver(
+    final d = senderFor(
       {bot: app},
       now: () => clock,
       http: (_, url, _, _, _) async => url.host == 'auth.example'
@@ -355,7 +390,7 @@ void main() {
     'says why the destination refused, in the outcome and the log',
     () async {
       final log = <String>[];
-      final d = await startDriver(
+      final d = senderFor(
         {bot: app},
         now: () => clock,
         log: log.add,
@@ -379,7 +414,7 @@ void main() {
 
   test('logs why a token was refused, never the secret', () async {
     final log = <String>[];
-    final d = await startDriver(
+    final d = senderFor(
       {bot: app},
       log: log.add,
       http: (_, _, _, _, _) async =>
@@ -398,7 +433,7 @@ void main() {
     'logs one line for a send that succeeds, never its path or body',
     () async {
       final log = <String>[];
-      final d = await startDriver(
+      final d = senderFor(
         {bot: app},
         now: () => clock,
         log: log.add,
@@ -418,7 +453,7 @@ void main() {
 
   test('logs a 2xx whose body is not kept, after its created id', () async {
     final log = <String>[];
-    final d = await startDriver(
+    final d = senderFor(
       {bot: app},
       now: () => clock,
       log: log.add,
@@ -447,7 +482,7 @@ void main() {
   });
 
   test('keeps a token whose lifetime is past any date for a day', () async {
-    final d = await startDriver(
+    final d = senderFor(
       {bot: app},
       now: () => clock,
       http: (_, url, _, _, _) async {
@@ -474,7 +509,7 @@ void main() {
   });
 
   test('refuses an issued token that could not go in a header', () async {
-    final d = await startDriver(
+    final d = senderFor(
       {bot: app},
       http: (_, _, _, _, _) async => answer(
         200,
@@ -495,7 +530,7 @@ void main() {
         '{"access_token":"t","expires_in":-9000000000000}',
         '{"access_token":"t","expires_in":3600}',
       ];
-      final d = await startDriver(
+      final d = senderFor(
         {bot: app},
         now: () => clock,
         http: (_, url, _, _, _) async {
@@ -517,7 +552,7 @@ void main() {
   // A request has no headers of its own, so nothing a caller writes can
   // name another backend behind a shared front end.
   test('sends only the body, its content type and the account', () async {
-    final out = await (await driver()).carryOutWebRequest(post(account: bot));
+    final out = await driver().carryOutWebRequest(post(account: bot));
     expect(out, isA<Ran<WebResponse>>());
     expect(calls.last.headers, {
       'authorization': 'Bearer tok1',
@@ -529,7 +564,7 @@ void main() {
   // the account failed every request until the driver restarted.
   test('a token fetch that fails unforeseen is not kept', () async {
     var fetches = 0;
-    final d = await startDriver(
+    final d = senderFor(
       {bot: app},
       now: () => clock,
       log: (_) {},
@@ -553,7 +588,7 @@ void main() {
   });
 
   test('a token the account service refuses is a refusal', () async {
-    final d = await startDriver({
+    final d = senderFor({
       bot: app,
     }, http: (_, _, _, _, _) async => answer(401, '{}'));
     final out = await d.carryOutWebRequest(post(account: bot));
@@ -561,7 +596,7 @@ void main() {
   });
 
   test('a token request that drops never names its address', () async {
-    final d = await startDriver(
+    final d = senderFor(
       {
         bot: Credential.parse(
           jsonEncode({
@@ -585,7 +620,7 @@ void main() {
   });
 
   test('a request that drops may have reached the site', () async {
-    final d = await startDriver(
+    final d = senderFor(
       {},
       http: (_, url, _, _, _) async =>
           throw HttpException('Connection reset', uri: url),
@@ -598,7 +633,7 @@ void main() {
   });
 
   test('a request that times out may have reached the site', () async {
-    final d = await startDriver(
+    final d = senderFor(
       {},
       http: (_, _, _, _, _) async => throw TimeoutException('no progress'),
     );
@@ -625,11 +660,11 @@ void main() {
     late List<String> log;
     late List<Uri> refused;
 
-    Future<CarriesOutWebRequests> reading({
+    CarriesOutWebRequests reading({
       int maxBodyBytes = 1 << 20,
       Set<String> notPublicHosts = const {},
       Set<String> unreachableHosts = const {},
-    }) => startDriver(
+    }) => senderFor(
       {bot: reader},
       notPublicHosts: notPublicHosts,
       unreachableHosts: unreachableHosts,
@@ -702,7 +737,7 @@ void main() {
 
     test('keeps a 2xx body as text when asked', () async {
       site['GET https://api.example/a'] = answer(200, 'héllo');
-      final r = await ran((await reading()).carryOutWebRequest(get('/a')));
+      final r = await ran(reading().carryOutWebRequest(get('/a')));
       expect((r.body as TextBody).text, 'héllo');
       expect(r.redirects, isEmpty);
     });
@@ -710,7 +745,7 @@ void main() {
     // A path or a query can carry a token, however it is encoded.
     test('a request that drops logs its site alone', () async {
       drops.add('GET https://api.example/a%3Ftoken=SECRET?q=SECRET');
-      final out = await (await reading()).carryOutWebRequest(
+      final out = await reading().carryOutWebRequest(
         get('/a%3Ftoken=SECRET?q=SECRET'),
       );
       expect(out, isA<StoppedPartway<WebResponse>>());
@@ -723,9 +758,7 @@ void main() {
         500,
         'oops',
       );
-      await (await reading()).carryOutWebRequest(
-        get('/a%3Ftoken=SECRET?q=SECRET'),
-      );
+      await reading().carryOutWebRequest(get('/a%3Ftoken=SECRET?q=SECRET'));
       expect(log.single, startsWith('GET https://api.example as some-bot 500'));
       expect(log.single, isNot(contains('SECRET')));
     });
@@ -739,7 +772,7 @@ void main() {
         contentType: null,
       );
       final r = await ran(
-        (await reading()).carryOutWebRequest(get('/a', keep: BodyToKeep.bytes)),
+        reading().carryOutWebRequest(get('/a', keep: BodyToKeep.bytes)),
       );
       expect((r.body as BytesBody).bytes, zip);
     });
@@ -747,7 +780,7 @@ void main() {
     test('keeps nothing unless asked, and nothing of a non-2xx', () async {
       site['GET https://api.example/a'] = answer(200, 'kept?');
       site['GET https://api.example/b'] = answer(500, 'error page');
-      final d = await reading();
+      final d = reading();
       final none = await ran(
         d.carryOutWebRequest(get('/a', keep: BodyToKeep.none)),
       );
@@ -763,7 +796,7 @@ void main() {
         location: null,
         contentType: null,
       );
-      final r = await ran((await reading()).carryOutWebRequest(get('/a')));
+      final r = await ran(reading().carryOutWebRequest(get('/a')));
       expect((r.body as TextBody).text, '\u{feff}hi');
     });
 
@@ -774,7 +807,7 @@ void main() {
         location: null,
         contentType: null,
       );
-      final out = await (await reading()).carryOutWebRequest(get('/a'));
+      final out = await reading().carryOutWebRequest(get('/a'));
       // The site answered, so what it answered is what was done.
       final stopped = partway(out);
       expect(stopped.why, contains('not UTF-8'));
@@ -785,7 +818,7 @@ void main() {
 
     test('refuses to keep a body over the limit', () async {
       site['GET https://api.example/a'] = answer(200, 'x' * 11);
-      final out = await (await reading(maxBodyBytes: 10))
+      final out = await reading(maxBodyBytes: 10)
           .carryOutWebRequest(get('/a', keep: BodyToKeep.bytes));
       final stopped = partway(out);
       expect(stopped.why, contains('over 10 bytes'));
@@ -797,7 +830,7 @@ void main() {
     test('a large body it was not asked to keep still ran', () async {
       site['POST https://api.example/a'] = answer(201, 'x' * 11);
       final r = await ran(
-        (await reading(maxBodyBytes: 10)).carryOutWebRequest(
+        reading(maxBodyBytes: 10).carryOutWebRequest(
           grantedWholeSite(
             ProposedRequest.changeWithNoBody(
               api,
@@ -844,7 +877,7 @@ void main() {
       test('keeps only the named fields of a 2xx body', () async {
         site['GET https://api.example/a'] = answer(200, listing);
         final r = await ran(
-          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+          reading().carryOutWebRequest(get('/a', keeps: idAndName)),
         );
         final text = (r.body as TextBody).text;
         expect(jsonDecode(text), {
@@ -865,7 +898,7 @@ void main() {
             'created': 'id',
           }),
         );
-        final web = await startDriver(
+        final web = senderFor(
           {bot: describing},
           log: log.add,
           http: (method, url, headers, body, maxBytes) async =>
@@ -889,7 +922,7 @@ void main() {
         site['GET https://api.example/a'] = redirect('https://api.example/b');
         site['GET https://api.example/b'] = answer(200, listing);
         final r = await ran(
-          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+          reading().carryOutWebRequest(get('/a', keeps: idAndName)),
         );
         expect(r.redirects, [api]);
         expect((r.body as TextBody).text, isNot(contains('SECRET')));
@@ -898,7 +931,7 @@ void main() {
       test('withholds a body that is not JSON, keeping the status', () async {
         site['GET https://api.example/a'] = answer(200, 'SECRET, not JSON');
         final r = await ran(
-          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+          reading().carryOutWebRequest(get('/a', keeps: idAndName)),
         );
         expect(r.status.code, 200);
         expect(r.body, isA<BodyNotJson>());
@@ -912,7 +945,7 @@ void main() {
           contentType: null,
         );
         final r = await ran(
-          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+          reading().carryOutWebRequest(get('/a', keeps: idAndName)),
         );
         expect(r.body, isA<BodyNotJson>());
       });
@@ -923,7 +956,7 @@ void main() {
           '{"value":[{"id":1e400,"name":"SECRET"}]}',
         );
         final r = await ran(
-          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+          reading().carryOutWebRequest(get('/a', keeps: idAndName)),
         );
         expect(r.body, isA<BodyDoesNotFitFields>());
       });
@@ -934,14 +967,14 @@ void main() {
           '{"value":[{"id":{"token":"SECRET"}}]}',
         );
         final r = await ran(
-          (await reading()).carryOutWebRequest(get('/a', keeps: idAndName)),
+          reading().carryOutWebRequest(get('/a', keeps: idAndName)),
         );
         expect(r.body, isA<BodyDoesNotFitFields>());
       });
 
       test('reads a non-2xx answer as before', () async {
         site['GET https://api.example/a'] = answer(500, 'error page');
-        final out = await (await reading()).carryOutWebRequest(
+        final out = await reading().carryOutWebRequest(
           get('/a', keeps: idAndName),
         );
         expect(unsuccessful(out).status.code, 500);
@@ -962,9 +995,7 @@ void main() {
           'the file',
         );
         final r = await ran(
-          (await reading()).carryOutWebRequest(
-            get('/a', redirects: toDownload),
-          ),
+          reading().carryOutWebRequest(get('/a', redirects: toDownload)),
         );
         expect((r.body as TextBody).text, 'the file');
         expect(r.redirects, [download]);
@@ -981,16 +1012,14 @@ void main() {
         );
         site['GET https://download.example/f'] = answer(200, 'f');
         expect(
-          await (await reading()).carryOutWebRequest(
-            get('/a', redirects: toDownload),
-          ),
+          await reading().carryOutWebRequest(get('/a', redirects: toDownload)),
           isA<Ran<WebResponse>>(),
         );
       });
 
       test('follows no hop to any other site', () async {
         site['GET https://api.example/a'] = redirect('https://files.example/f');
-        final out = await (await reading()).carryOutWebRequest(
+        final out = await reading().carryOutWebRequest(
           get('/a', redirects: toDownload),
         );
         expect(whyNot(out), WhyHopRefused.otherOrigin);
@@ -1002,7 +1031,7 @@ void main() {
         site['GET https://api.example/a'] = redirect('https://files.example/f');
         site['GET https://files.example/f'] = answer(200, 'f');
         final r = await ran(
-          (await reading()).carryOutWebRequest(
+          reading().carryOutWebRequest(
             get('/a', redirects: redirectsToOrigins([download, files])!),
           ),
         );
@@ -1026,7 +1055,7 @@ void main() {
         );
 
         Future<Outcome<WebResponse>> fetchFromDownload(HttpResult there) async {
-          final d = await startDriver(
+          final d = senderFor(
             {bot: describing},
             now: () => clock,
             log: log.add,
@@ -1067,7 +1096,7 @@ void main() {
         site['GET https://download.example/f'] = redirect(
           'https://download.example/g',
         );
-        final out = await (await reading()).carryOutWebRequest(
+        final out = await reading().carryOutWebRequest(
           get('/a', redirects: toDownload),
         );
         expect(whyNot(out), WhyHopRefused.tooManyRedirects);
@@ -1078,14 +1107,14 @@ void main() {
     test('keeps the account on a redirect within its own site', () async {
       site['GET https://api.example/a'] = redirect('/b');
       site['GET https://api.example/b'] = answer(200, 'moved');
-      final r = await ran((await reading()).carryOutWebRequest(get('/a')));
+      final r = await ran(reading().carryOutWebRequest(get('/a')));
       expect(r.redirects, [api]);
       expect(calls.last.headers['authorization'], 'Bearer t0ken');
     });
 
     test('answers a redirect it does not follow, naming its site', () async {
       site['GET https://api.example/a'] = redirect('https://evil.example/x');
-      final out = await (await reading()).carryOutWebRequest(get('/a'));
+      final out = await reading().carryOutWebRequest(get('/a'));
       // The redirect itself is the answer.
       final r = notFollowed(out);
       expect(r.status.code, 302);
@@ -1102,13 +1131,13 @@ void main() {
 
     test('answers a redirect that names no address', () async {
       site['GET https://api.example/a'] = answer(302, '');
-      final out = await (await reading()).carryOutWebRequest(get('/a'));
+      final out = await reading().carryOutWebRequest(get('/a'));
       expect(whyNot(out), WhyNoHop.noLocation);
     });
 
     test('follows no redirect a grant does not name', () async {
       site['GET https://api.example/a'] = redirect('/b');
-      final out = await (await reading()).carryOutWebRequest(
+      final out = await reading().carryOutWebRequest(
         get('/a', redirects: const FollowsNoRedirect()),
       );
       expect(whyNot(out), WhyHopRefused.noRedirectGranted);
@@ -1125,7 +1154,7 @@ void main() {
         site['GET https://api.example/$from'] = redirect('/$to');
       }
       site['GET https://api.example/e'] = answer(200, 'too far');
-      final out = await (await reading()).carryOutWebRequest(get('/a'));
+      final out = await reading().carryOutWebRequest(get('/a'));
       // Three hops were followed before the fourth answer arrived.
       expect(whyNot(out), WhyHopRefused.tooManyRedirects);
       expect(notFollowed(out).redirects, hasLength(3));
@@ -1146,7 +1175,7 @@ void main() {
           },
         }),
       );
-      final d = await startDriver(
+      final d = senderFor(
         {bot: pinned},
         now: () => clock,
         http: (method, url, headers, _, _) async {
@@ -1179,9 +1208,7 @@ void main() {
       test('follows a hop to a public site', () async {
         site['GET https://api.example/a'] = redirect('https://cdn.example/f');
         site['GET https://cdn.example/f'] = answer(200, 'f');
-        final r = await ran(
-          (await reading()).carryOutWebRequest(unsigned('/a')),
-        );
+        final r = await ran(reading().carryOutWebRequest(unsigned('/a')));
         expect((r.body as TextBody).text, 'f');
         expect(r.redirects, [cdn]);
       });
@@ -1191,7 +1218,7 @@ void main() {
         site['GET https://api.example/a'] = redirect(
           'http://router.example/admin',
         );
-        final out = await (await reading(notPublicHosts: {'router.example'}))
+        final out = await reading(notPublicHosts: {'router.example'})
             .carryOutWebRequest(unsigned('/a'));
         expect(whyNot(out), WhyHopRefused.notPublicAddress);
         expect(hopRefusedTo(out), router);
@@ -1205,7 +1232,7 @@ void main() {
       // partway.
       test('answers NothingRan for a request whose own name resolves to no '
           'public address', () async {
-        final out = await (await reading(notPublicHosts: {'api.example'}))
+        final out = await reading(notPublicHosts: {'api.example'})
             .carryOutWebRequest(unsigned('/a'));
         expect(
           (out as NothingRan).why,
@@ -1216,7 +1243,7 @@ void main() {
       });
 
       test('answers NothingRan for a request that could not connect', () async {
-        final out = await (await reading(unreachableHosts: {'api.example'}))
+        final out = await reading(unreachableHosts: {'api.example'})
             .carryOutWebRequest(unsigned('/a'));
         expect(
           (out as NothingRan).why,
@@ -1228,7 +1255,7 @@ void main() {
       // partway.
       test('stops partway when a hop could not connect', () async {
         site['GET https://api.example/a'] = redirect('https://cdn.example/f');
-        final out = await (await reading(unreachableHosts: {'cdn.example'}))
+        final out = await reading(unreachableHosts: {'cdn.example'})
             .carryOutWebRequest(unsigned('/a'));
         expect(
           (out as StoppedPartway).why,
@@ -1238,7 +1265,7 @@ void main() {
 
       test('answers NothingRan, with no request sent, when the account\'s '
           'token service resolves to no public address', () async {
-        final out = await (await reading(notPublicHosts: {'auth.example'}))
+        final out = await reading(notPublicHosts: {'auth.example'})
             .carryOutWebRequest(get('/a'));
         expect(
           (out as NothingRan).why,
@@ -1251,7 +1278,7 @@ void main() {
       test('keeps the hops before a refused one', () async {
         site['GET https://api.example/a'] = redirect('https://cdn.example/f');
         site['GET https://cdn.example/f'] = redirect('http://router.example/');
-        final out = await (await reading(notPublicHosts: {'router.example'}))
+        final out = await reading(notPublicHosts: {'router.example'})
             .carryOutWebRequest(unsigned('/a'));
         expect(whyNot(out), WhyHopRefused.notPublicAddress);
         expect(notFollowed(out).redirects, [cdn]);
@@ -1263,7 +1290,7 @@ void main() {
           'https://download.example/f',
         );
         site['GET https://download.example/f'] = answer(200, 'f');
-        final out = await (await reading(notPublicHosts: {'download.example'}))
+        final out = await reading(notPublicHosts: {'download.example'})
             .carryOutWebRequest(
               get(
                 '/a',
@@ -1282,7 +1309,7 @@ void main() {
         site['GET https://api.example/a'] = redirect('https://2130706433/f');
         site['GET https://127.0.0.1/f'] = answer(200, 'f');
         final r = await ran(
-          (await reading()).carryOutWebRequest(
+          reading().carryOutWebRequest(
             get(
               '/a',
               redirects: redirectsToOrigins([
@@ -1301,7 +1328,7 @@ void main() {
       const content = '/v1.0/drives/d/items/i/content';
 
       Future<Outcome<WebResponse>> underDrive() async =>
-          (await reading()).carryOutWebRequest(
+          await reading().carryOutWebRequest(
             get(
               content,
               redirects: RedirectsStayUnder(AddressPrefix.of(api, drive)),
@@ -1375,7 +1402,7 @@ void main() {
       test('a grant of the whole site follows a hop anywhere on it', () async {
         site['GET https://api.example$content'] = redirect('/elsewhere/x/y');
         site['GET https://api.example/elsewhere/x/y'] = answer(200, 'there');
-        final r = await ran((await reading()).carryOutWebRequest(get(content)));
+        final r = await ran(reading().carryOutWebRequest(get(content)));
         expect((r.body as TextBody).text, 'there');
         expect(r.redirects, [api]);
       });
@@ -1383,9 +1410,7 @@ void main() {
       test('reads a hop to the bare site as its root', () async {
         site['GET https://api.example/a'] = redirect('https://api.example');
         site['GET https://api.example'] = answer(200, 'home');
-        final whole = await ran(
-          (await reading()).carryOutWebRequest(get('/a')),
-        );
+        final whole = await ran(reading().carryOutWebRequest(get('/a')));
         expect((whole.body as TextBody).text, 'home');
         site['GET https://api.example$content'] = redirect(
           'https://api.example',
@@ -1400,7 +1425,7 @@ void main() {
         '',
         Uri.parse('https://files.example/f'),
       );
-      final out = await (await reading()).carryOutWebRequest(
+      final out = await reading().carryOutWebRequest(
         grantedWholeSite(
           ProposedRequest.changeWithNoBody(
             api,
@@ -1425,7 +1450,7 @@ void main() {
         403,
         'no',
       );
-      await (await reading()).carryOutWebRequest(
+      await reading().carryOutWebRequest(
         get(
           '/a',
           redirects: redirectsToOrigins([
@@ -1449,7 +1474,7 @@ void main() {
         location: null,
         contentType: null,
       );
-      await (await reading()).carryOutWebRequest(
+      await reading().carryOutWebRequest(
         get(
           '/a',
           redirects: redirectsToOrigins([
@@ -1469,7 +1494,7 @@ void main() {
         'https://download.example/f?tempauth=SECRET',
       );
       drops.add('GET https://download.example/f?tempauth=SECRET');
-      final out = await (await reading()).carryOutWebRequest(
+      final out = await reading().carryOutWebRequest(
         get(
           '/a',
           redirects: redirectsToOrigins([
@@ -1722,7 +1747,7 @@ void main() {
     );
     late Map<String, HttpResult> site;
 
-    Future<CarriesOutWebRequests> sending() => startDriver(
+    CarriesOutWebRequests sending() => senderFor(
       {claude: token},
       now: () => clock,
       log: (_) {},
@@ -1750,9 +1775,7 @@ void main() {
         200,
         '{"messages":[{"id":"wamid.X"}]}',
       );
-      final out = await (await sending()).carryOutWebRequest(
-        to('/v27.0/123/messages'),
-      );
+      final out = await sending().carryOutWebRequest(to('/v27.0/123/messages'));
       expect(successful(out).created, CreatedId.parse('wamid.X'));
       expect(calls.single.headers['authorization'], 'Bearer t0p-secret');
     });
@@ -1762,15 +1785,13 @@ void main() {
         401,
         '{"error":{"message":"expired","type":"OAuthException","code":190}}',
       );
-      final out = await (await sending()).carryOutWebRequest(
-        to('/v27.0/123/messages'),
-      );
+      final out = await sending().carryOutWebRequest(to('/v27.0/123/messages'));
       expect(unsuccessful(out).refusedBecause, '190');
     });
 
     for (final path in ['/v27.0/999/messages', '/v27.0/123']) {
       test('refuses $path outside its pin, unsent', () async {
-        final out = await (await sending()).carryOutWebRequest(to(path));
+        final out = await sending().carryOutWebRequest(to(path));
         final why = (out as NothingRan).why;
         expect(why, contains('/v27.0/123/'));
         expect(why, isNot(contains('t0p-secret')));
@@ -1789,7 +1810,7 @@ void main() {
         '',
         Uri.parse('/v27.0/999/x'),
       );
-      final out = await (await sending()).carryOutWebRequest(
+      final out = await sending().carryOutWebRequest(
         read(
           '/v27.0/123/media',
           RedirectsStayUnder(AddressPrefix.of(graph, wholeSite)),
@@ -1807,7 +1828,7 @@ void main() {
         Uri.parse('https://cdn.example/any/where?sig=1'),
       );
       site['GET https://cdn.example/any/where?sig=1'] = answer(200, 'image');
-      final out = await (await sending()).carryOutWebRequest(
+      final out = await sending().carryOutWebRequest(
         read('/v27.0/123/media', redirectsToOrigins([cdn])!),
       );
       expect(successful(out).redirects, [cdn]);

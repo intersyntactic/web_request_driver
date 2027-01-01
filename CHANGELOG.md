@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0
+
+- The driver takes its work from the logbook alone. Serving requests on a
+  Unix socket is gone: `WebRequestDriver`, and the service's
+  `WEB_REQUEST_DRIVER_SOCKET` and `WEB_REQUEST_DRIVER_CALLER`. The service
+  exits 78 when `DRIVER_NAME` is unset, where before it served the socket.
+- No longer on is_unix_socket_user_check.
+
 ## 0.22.3
 
 - The suit folders a web action's requests use, fetched and built, are

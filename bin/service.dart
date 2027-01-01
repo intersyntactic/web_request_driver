@@ -1,19 +1,5 @@
-/// Runs the web request driver, which carries out web requests one of two
-/// ways.
-///
-/// Today, as a service on a Unix socket for one user (see
-/// `WebRequestDriver`):
-///
-///     WEB_REQUEST_DRIVER_SOCKET=/run/intersyntactic-web-driver/web-driver.sock \
-///       WEB_REQUEST_DRIVER_CALLER=flight-director \
-///       CREDENTIALS_DIRECTORY=... \
-///       dart run is_web_request_driver:service
-///
-/// `WEB_REQUEST_DRIVER_CALLER` is the one user, by name or id, whose requests it
-/// carries out.
-///
-/// From the cutover, as the one unit of the web driver, taking what the
-/// flight director allows it from the logbook, when `DRIVER_NAME` names the driver:
+/// Runs the web request driver as the one unit of the web driver, taking what
+/// the flight director allows it from the logbook:
 ///
 ///     DRIVER_NAME=web-driver \
 ///       LOGBOOK_READ_SOCKET=/run/intersyntactic-logbook-read/logbook.sock \
@@ -21,13 +7,10 @@
 ///       CREDENTIALS_DIRECTORY=... \
 ///       dart run is_web_request_driver:service
 ///
-/// Then it needs systemd's `INVOCATION_ID`, writes the driver's serving entry
-/// once its start checks pass, and carries out each fetch and each set of
-/// web requests the flight director allows the driver. The socket's variables must
-/// be unset: a unit names one way. Only an unset `DRIVER_NAME` serves the
-/// socket; set but empty or not the web driver's name, it exits.
-///
-/// Either way, systemd sets `CREDENTIALS_DIRECTORY` from `LoadCredential=`.
+/// It needs systemd's `INVOCATION_ID`, writes the driver's serving entry once
+/// its start checks pass, and carries out each web action the flight director
+/// allows the driver. systemd sets `CREDENTIALS_DIRECTORY` from
+/// `LoadCredential=`.
 ///
 /// Exits 78 when it cannot start as configured, a suit's folder could not
 /// be held open on this system, or when the logbook refuses
@@ -60,52 +43,12 @@ Future<void> main() async {
   } on Exception catch (e) {
     _fail('$e');
   }
-  switch (env['DRIVER_NAME']) {
-    case null:
-      await _serveTheSocket(env, accounts, stop);
-    case final name:
-      final driver = DriverName.parse(name);
-      if (driver == null || WebDriver.named(driver) == null) {
-        _fail('DRIVER_NAME "$name" is not ${WebDriver.web.name}');
-      }
-      await _takeFromTheLogbook(env, accounts, stop);
+  final name = env['DRIVER_NAME'] ?? _fail('DRIVER_NAME is not set');
+  final driver = DriverName.parse(name);
+  if (driver == null || WebDriver.named(driver) == null) {
+    _fail('DRIVER_NAME "$name" is not ${WebDriver.web.name}');
   }
-}
-
-Future<void> _serveTheSocket(
-  Map<String, String> env,
-  Map<Account, Credential> accounts,
-  Future<void> stop,
-) async {
-  final [socket, caller] = [
-    for (final name in [
-      'WEB_REQUEST_DRIVER_SOCKET',
-      'WEB_REQUEST_DRIVER_CALLER',
-    ])
-      env[name] ?? _fail('$name is not set'),
-  ];
-  final number = _uidOf(caller) ?? _fail('no user $caller');
-  final uid =
-      UserId.parse(number) ??
-      _fail('$caller is uid $number, which names no single user');
-  final WebRequestDriver driver;
-  try {
-    driver = await WebRequestDriver.start(
-      accounts,
-      caller: uid,
-      socket: File(socket),
-      log: stdout.writeln,
-    );
-  } on Object catch (e) {
-    _fail('$e');
-  }
-  stdout.writeln(
-    'listening on $socket for $caller, '
-    'accounts: ${accounts.keys.join(' ')}',
-  );
-  await stop;
-  await driver.close();
-  exit(0);
+  await _takeFromTheLogbook(env, accounts, stop);
 }
 
 Future<void> _takeFromTheLogbook(
@@ -113,14 +56,6 @@ Future<void> _takeFromTheLogbook(
   Map<Account, Credential> accounts,
   Future<void> stop,
 ) async {
-  for (final name in [
-    'WEB_REQUEST_DRIVER_SOCKET',
-    'WEB_REQUEST_DRIVER_CALLER',
-  ]) {
-    if (env.containsKey(name)) {
-      _fail('$name is set with DRIVER_NAME; a unit names one way');
-    }
-  }
   final run =
       UnitRun.fromEnvironment(env) ??
       _fail('INVOCATION_ID is not a run id (${env['INVOCATION_ID']})');
@@ -171,12 +106,6 @@ Future<void> _stopSignal() {
 int _ownUid() =>
     int.tryParse(_id(['-u']).stdout.toString().trim()) ??
     _fail('id -u gave no uid');
-
-int? _uidOf(String user) {
-  if (int.tryParse(user) case final uid?) return uid;
-  final r = _id(['-u', user]);
-  return r.exitCode == 0 ? int.tryParse(r.stdout.toString().trim()) : null;
-}
 
 /// `id` with [arguments]; one that can't run is a misconfigured host, so
 /// the service stops rather than restarting.
