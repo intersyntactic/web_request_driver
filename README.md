@@ -62,14 +62,20 @@ reads `DRIVER_NAME`, `INVOCATION_ID`, the logbook's two sockets and
 
 6. **It says why a destination refused.** A failure moves a piece of
    information of its own: why. A `400`'s body names the problem, and a
-   refused token's names the cause (`AADSTS7000215` is a wrong secret).
+   refused token's gives the cause as a number (`7000215` is a wrong secret).
    The logbook keeps what it's given for good, so it gets **a word, not the
    body**. `UnsuccessfulResponse.refusedBecause` is the one field the account
    names as its reason, such as `error.code` → `ConversationNotFound`. A
-   refused token's `NothingRan` reason carries OAuth's own `error` code, such
-   as `invalid_client`. The whole body goes only to the driver's log, for
-   whoever runs it. The service logs to stdout, which is the journal on the
-   box, and bodies are clipped to 2,000 characters. Every log line names a
+   refused token's `NothingRan` reason carries OAuth's own `error`, such as
+   `invalid_client`, when it is one the standard lists. The log adds only the
+   status and Microsoft's `error_codes`, never the rest of the token service's
+   answer, which can repeat the account's secret. A GET's whole body goes only
+   to the driver's log, for whoever runs it.
+   The body answering a request that changes something is never logged,
+   since a site can repeat what it was sent and an approval card's buttons
+   carry secrets: the log gets the reason alone, when it is a code word of
+   at most 48 characters. The service logs to stdout, which is the journal
+   on the box, and bodies are clipped to 2,000 characters. Every log line names a
    site, never a path or query: a path holds conversation ids, and either
    can carry a token however it is encoded. A successful response gets one
    line: method, site, account, status and created id. A token service's
@@ -292,6 +298,10 @@ as, and each response is read by the reading rule the grant carries, which
 the flight director recorded with it. The post stops at the first message
 that rule doesn't read as posted, and its outcome is the rule's reading:
 which messages posted, which were refused, and which may have.
+
+A notice that something was refused, whose every word is the flight
+director's, is taken and posted as a post is. No action was proposed for it,
+so its outcome names the entry that asked for the notice.
 
 Text from a site that JSON can't hold (a lone surrogate, written as a JSON
 escape, or a noncharacter) is kept with U+FFFD in its place, in a text

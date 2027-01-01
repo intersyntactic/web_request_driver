@@ -14,6 +14,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'credential.dart';
 import 'http_call.dart';
 import 'suit_files.dart';
+import 'token_refusal.dart';
 
 /// Carries out granted web requests under named accounts. It holds each
 /// account's secret, so it runs only in the driver's own process, where the
@@ -50,8 +51,10 @@ final class WebRequestSender implements CarriesOutWebRequests {
   static const _maxTokenBytes = 64 * 1024;
 
   /// For whoever runs the driver, not the logbook: one line per 2xx (site,
-  /// status, created id), and a refusal's reason when only its body says
-  /// it, from a non-2xx response or a token the account service would not issue.
+  /// status, created id), and why a request was refused: the body of a GET's
+  /// non-2xx response, and only the site's code word for a request that
+  /// changes something, or a [TokenRefusal] for a token not issued, since
+  /// those responses can repeat what was sent.
   final void Function(String line) _log;
 
   static void _silent(String _) {}
@@ -468,8 +471,10 @@ final class WebRequestSender implements CarriesOutWebRequests {
       '${redirects.isEmpty ? '' : 'via ${redirects.join(' ')} '}';
 
   /// A 1xx, 4xx or 5xx, with the site's reason when the account says where
-  /// its response keeps one. The body is logged for whoever runs the driver,
-  /// by site alone. A host fetched [withoutAccount] gives neither: its error
+  /// its response keeps one. A GET's body is logged for whoever runs the
+  /// driver, by site alone. The body of a request that changes something
+  /// never is: a site can repeat what it was sent, and an approval card
+  /// holds its buttons' secrets. A host fetched [withoutAccount] gives neither: its error
   /// can repeat the signed address it was sent, token and all.
   Outcome<WebResponse> _unsuccessful(
     ProposedRequest request,
@@ -482,18 +487,23 @@ final class WebRequestSender implements CarriesOutWebRequests {
     final text = bytes == null || withoutAccount
         ? null
         : utf8.decode(bytes, allowMalformed: true);
-    final body = switch ((withoutAccount, text)) {
+    final given = text == null
+        ? null
+        : _accounts[account]?.refusedBecause?.read(text);
+    final reason = given == null ? null : SiteReason.parse(given);
+    final said = switch ((withoutAccount, text)) {
       (true, _) => 'body not read from a host sent no account',
       (false, null) => 'body over $maxBodyBytes bytes',
-      (false, final text?) => _clip(text),
+      (false, final text?) when request.method.changing == null => _clip(text),
+      (false, _?) when given == null => 'no reason at the account\'s field',
+      (false, _?) =>
+        reason?.text ?? 'a reason that is no code word, not logged',
     };
-    _log('${_logStart(request, redirects)}$status: $body');
+    _log('${_logStart(request, redirects)}$status: $said');
     return Ran(
       UnsuccessfulResponse(
         status,
-        refusedBecause: text == null
-            ? null
-            : _word(_accounts[account]?.refusedBecause?.read(text)),
+        refusedBecause: reason,
         redirects: redirects,
       ),
     );
@@ -630,12 +640,11 @@ final class WebRequestSender implements CarriesOutWebRequests {
     if (bytes == null) throw _TokenRefused('token: response too large');
     final body = utf8.decode(bytes, allowMalformed: true);
     if (r.status != 200) {
-      // A refusal's body is the service's error, never the token: a 200's
-      // body is not logged, since that is where the token is.
-      _log('token from ${app.tokenUrl.host} ${r.status}: ${_clip(body)}');
-      final error = _word(_oauthError.read(body));
+      final refusal = TokenRefusal.read(body);
+      _log('token from ${app.tokenUrl.host} ${r.status}: $refusal');
+      final reason = refusal.reason;
       throw _TokenRefused(
-        'token: ${r.status}${error == null ? '' : ' $error'}',
+        'token: ${r.status}${reason == null ? '' : ' $reason'}',
       );
     }
     return switch (_json(body)) {
@@ -655,19 +664,6 @@ final class WebRequestSender implements CarriesOutWebRequests {
   /// Longer than any token service issues, and short enough that
   /// `DateTime.add` can't overflow on a lifetime from 1 second up to it.
   static const _longestTokenLife = 24 * 60 * 60;
-
-  /// OAuth 2's error code (RFC 6749, 5.2), such as `invalid_client`: the
-  /// protocol's own, so every token service gives it.
-  static final _oauthError = ResponseField.parse('error')!;
-
-  /// A reason short enough to keep for good; a field that holds more than a
-  /// word or two was named by mistake. A cut between the two halves of a
-  /// surrogate pair leaves U+FFFD, never half a character.
-  static String? _word(String? reason) => reason == null
-      ? null
-      : reason.length <= 200
-      ? reason
-      : '${replaceNonInterchangeCharacters(reason.substring(0, 200))}…';
 
   /// [ProposedRequest.path] appended to its origin, or null when the result
   /// names another site. [WebPath] already cannot, so this is the backstop

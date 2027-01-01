@@ -4,14 +4,13 @@ import 'dart:typed_data';
 import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show
-        GrantToPostWithPinnedBody,
-        PostedMessage,
-        PostedUnderWebAddress,
-        encodePostedMessage;
+    show PostedMessage, encodePostedMessage;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show OtherDriverProcessServing, UnitRun, WebDriver;
+    show OtherDriverProcessServing, UnitRun;
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show WebDriver;
 import 'package:is_flight_rules/is_flight_rules.dart' show RefusedByRules;
+import 'package:is_flight_director_entries/is_flight_director_entries.dart'
+    show NoNoticeBecause, NoRefusalNotice;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show Kind, TakeBody, TakeNonce, UserId;
@@ -93,7 +92,7 @@ void main() {
       final action = read(decisionEntry(allow.body));
       expect(action, isA<FetchToTake>());
       final fetch = action! as FetchToTake;
-      expect(fetch.proposed, allow.proposed);
+      expect(fetch.asked, allow.proposed);
       expect(fetch.request.proposed.method, Method.get);
       expect(fetch.request.proposed.origin, api);
       expect(fetch.request.proposed.path, drive);
@@ -150,7 +149,7 @@ void main() {
     test('allowed web requests are each granted request, in order', () {
       final allow = decided(webRequestsOf([post('/one'), post('/two')]));
       final action = read(decisionEntry(allow.body))! as WebRequestsToTake;
-      expect(action.proposed, allow.proposed);
+      expect(action.asked, allow.proposed);
       expect(
         [for (final r in action.requests) r.proposed.path.value],
         ['/one', '/two'],
@@ -177,22 +176,22 @@ void main() {
         'order, with the reading rule the grant carries', () {
       final post = decided(postOf('one\ntwo'));
       final action = read(decisionEntry(post.body))! as PostToTake;
-      expect(action.proposed, post.proposed);
+      expect(action.asked, post.proposed);
       expect(
         [
-          for (final r in action.granted.requests)
+          for (final r in action.sending.requests)
             switch (r.proposed.body) {
               final TextRequestBody body => body.text,
               _ => null,
             },
         ],
-        ['one', 'two'],
+        ['{"text":"one"}', '{"text":"two"}'],
       );
       expect(
-        {for (final r in action.granted.requests) r.proposed.account},
+        {for (final r in action.sending.requests) r.proposed.account},
         {postingAs},
       );
-      expect(action.granted.readingRule.toJson(), chatReadingRule.toJson());
+      expect(action.sending.readingRule.toJson(), chatReadingRule.toJson());
       expect(logged, isEmpty);
     });
 
@@ -200,9 +199,46 @@ void main() {
         'rule', () {
       final post = decided(postOf('Done.'), postTo: pinnedPostForTests);
       final action = read(decisionEntry(post.body))! as PostToTake;
-      expect(action.granted, isA<GrantToPostWithPinnedBody>());
-      expect(action.granted.readingRule.toJson(), pinnedReadingRule.toJson());
+      expect(action.sending.readingRule.toJson(), pinnedReadingRule.toJson());
       expect(logged, isEmpty);
+    });
+
+    group('leave to post a notice of a refusal', () {
+      final asked = EntryId.parse('f1' * 32)!;
+
+      test('is its granted request, answering the entry that asked', () {
+        final notice = noticeForTests(asked);
+        final action = read(decisionEntry(notice.toEntryBody()))! as PostToTake;
+        expect(action.asked, asked);
+        final request = action.requests.single.proposed;
+        expect('${request.origin}${request.path}', endsWith('/api/post'));
+        expect(request.account, postingAs);
+        expect(jsonDecode((request.body! as TextRequestBody).text), {
+          'channel': 'C1',
+          'text': noticeSentence,
+        });
+        expect(logged, isEmpty);
+      });
+
+      test('is not taken when it is another driver\'s, and says nothing', () {
+        final notice = noticeForTests(asked, driver: 'xflow-driver');
+        expect(read(decisionEntry(notice.toEntryBody())), isNull);
+        expect(logged, isEmpty);
+      });
+
+      test('is not there when nobody is to be told, and says nothing', () {
+        final none = NoRefusalNotice(asked, because: NoNoticeBecause.noRow);
+        expect(read(decisionEntry(none.toEntryBody())), isNull);
+        expect(logged, isEmpty);
+      });
+
+      test('is not taken when its line has been added to, and is logged', () {
+        final body = utf8.decode(noticeForTests(asked).toEntryBody());
+        final more = body.replaceFirst('{"by"', '{"more":1,"by"');
+        expect(more, isNot(body));
+        expect(read(decisionEntry(utf8.encode(more))), isNull);
+        expect(logged.single, contains('unreadable'));
+      });
     });
 
     test('an unreadable decision is not taken, and is logged', () {
@@ -266,14 +302,10 @@ void main() {
     final granted =
         (read(decisionEntry(decided(postOf('one\ntwo\nthree')).body))!
                 as PostToTake)
-            .granted;
+            .sending;
     final [one, two, three] = granted.requests;
     List<String> idsOf(List<PostedMessage>? posted) => [
-      for (final m in posted ?? const <PostedMessage>[])
-        switch (m) {
-          PostedUnderWebAddress(:final id) => id.value,
-          _ => fail('not posted under a web address: $m'),
-        },
+      for (final m in posted ?? const <PostedMessage>[]) m.id.value,
     ];
     Outcome<WebResponse> answeredWith(String? id, {int status = 200}) => Ran(
       SuccessfulResponse(
@@ -452,7 +484,7 @@ void main() {
     test('stops at a refusal, the refusal included', () async {
       final refused = UnsuccessfulResponse(
         forbidden,
-        refusedBecause: 'accessDenied',
+        refusedBecause: SiteReason.parse('accessDenied'),
       );
       final web = AnswersInTurn([Ran(createdOne), Ran(refused)]);
       final out = await sendInOrder(web, [one, two, three]);

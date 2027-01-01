@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,17 +7,25 @@ import 'package:checked_json/checked_json.dart' show JsonValue;
 import 'package:is_action_vocabulary/is_action_vocabulary.dart'
     show Action, FetchAction;
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
-    show ActionProposedByAgentLoop, ProposalOfAction, ProposedForTheModelCall;
+    show
+        ActionProposedByAgentLoop,
+        ProposalOfAction,
+        ProposedForTheModelCall,
+        RefusalNoticeAsked;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show PostedMessage, PostedUnderWebAddress;
+    show PostSentAsWebRequests, PostedMessage;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show DriverProcessServing, UnitRun, WebDriver;
+    show
+        DriverProcessServing,
+        PreparingDriverUnitTakeLoop,
+        UnitRun,
+        WritesEntry;
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart' show WebDriver;
 import 'package:is_driver_version_check/is_driver_version_check.dart'
     show DriverVersion, DriverVersionExpectedBody;
-import 'package:is_logbook/is_logbook.dart';
-import 'package:is_logbook/service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
+import 'package:is_logbook_service/is_logbook_service.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show Kind, SenderWritableKind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -31,13 +40,14 @@ import 'package:test/test.dart';
 
 import 'decisions_for_tests.dart';
 import 'sender_for_tests.dart';
+import 'test_certificates.dart';
 
-/// This test's own process, which lives as long as the logbook it runs.
-final class _ThisProcess implements DriverProcess {
-  const _ThisProcess();
+/// A driver process as the logbook sees it: this test's own, until [ended].
+final class _DriverProcess implements DriverProcess {
+  bool ended = false;
 
   @override
-  ProcessLife life() => Alive(pid);
+  ProcessLife life() => ended ? const Ended() : Alive(pid);
 
   @override
   void close() {}
@@ -79,18 +89,21 @@ void main() {
   late LogbookService service;
   late LogbookWriter writer;
   late LogbookReader reader;
-  final asked = <({Method method, Uri url, Map<String, String> headers})>[];
+  late _DriverProcess driverProcess;
+  final requested = <({Method method, Uri url, Map<String, String> headers})>[];
 
   setUp(() async {
-    asked.clear();
+    requested.clear();
+    driverProcess = _DriverProcess();
     // Unix socket paths are short (about 104 bytes on macOS).
     dir = Directory('/tmp').createTempSync('wdl');
     service = await LogbookService.start(
-      Logbook.open(Directory('${dir.path}/j')..createSync())!,
+      Directory('${dir.path}/j')..createSync(),
       SenderTable.parse(
         utf8.encode(
           '$user users-assigned-to-trajectory '
-          'action-proposed-by-agent-loop flight-director-decision-on-action take '
+          'action-proposed-by-agent-loop refusal-notice-asked '
+          'flight-director-decision-on-action take '
           'outcome-of-proposed-action driver-process-serving '
           'driver-version-expected\n'
           'reads: $user *\n'
@@ -99,8 +112,7 @@ void main() {
       ),
       File('${dir.path}/w.sock'),
       readSocket: File('${dir.path}/r.sock'),
-      readDriverProcess: (_) =>
-          DriverProcessRead.of(const _ThisProcess(), version)!,
+      readDriverProcess: (_) => DriverProcessRead.of(driverProcess, version)!,
     );
     writer = LogbookWriter('${dir.path}/w.sock');
     reader = LogbookReader('${dir.path}/r.sock');
@@ -138,21 +150,25 @@ void main() {
     throw StateError('the subscription to $kind ended');
   }
 
+  /// The trajectory these tests' actions are on, its users assigned.
+  Future<ObjectId> writeTrajectory() => write(
+    Kind.usersAssignedToTrajectory,
+    utf8.encode(
+      '{"trajectory":"${trajectoryForTests.hex}","mission":"${'b1' * 32}",'
+      '"loopUser":"$myUid","suit":"5004"}',
+    ),
+  );
+
   /// The trajectory, the loop's proposal of [action], and the flight
   /// director's allow of it, in order on one chain. Returns the proposal.
   Future<ObjectId> allowed(
     Action<Object> action, {
+    CardChangeForTests changeAs = CardChangeForTests.putToTheMessage,
     ResponseBodyRule keeps = const KeepsWholeBody(),
     ({SavesBodyToFile consent, NumberedSuit suit})? saves,
     ({SendsBuiltFile consent, NumberedSuit suit})? sends,
   }) async {
-    final trajectory = await write(
-      Kind.usersAssignedToTrajectory,
-      utf8.encode(
-        '{"trajectory":"${trajectoryForTests.hex}","mission":"${'b1' * 32}",'
-        '"loopUser":"$myUid","suit":"5004"}',
-      ),
-    );
+    final trajectory = await writeTrajectory();
     final proposal = await write(
       ActionProposedByAgentLoop.kind,
       utf8.encode(action.proposal(at: ProposedForTheModelCall.at(0))),
@@ -160,6 +176,7 @@ void main() {
     );
     final allow = decided(
       action,
+      changeAs: changeAs,
       keeps: keeps,
       previous: trajectory,
       saves: saves,
@@ -212,7 +229,7 @@ void main() {
     Uri url,
     Map<String, String> headers,
   ) async {
-    asked.add((method: method, url: url, headers: headers));
+    requested.add((method: method, url: url, headers: headers));
     return (
       status: status,
       body: Uint8List.fromList(utf8.encode(body)),
@@ -235,9 +252,9 @@ void main() {
     final out = fetchOf(api).outcomeFromJson(taken.result);
     final response = (out as Ran<WebResponse>).output as SuccessfulResponse;
     expect((response.body as TextBody).text, '{"id":"drive-1"}');
-    expect(asked.single.method, Method.get);
-    expect('${asked.single.url}', 'https://api.example/me/drive');
-    expect(asked.single.headers['authorization'], 'Bearer the-secret');
+    expect(requested.single.method, Method.get);
+    expect('${requested.single.url}', 'https://api.example/me/drive');
+    expect(requested.single.headers['authorization'], 'Bearer the-secret');
     // The secret is in no entry the logbook holds.
     final secret = utf8.encode('the-secret');
     for (final file in Directory('${dir.path}/j').listSync(recursive: true)) {
@@ -323,7 +340,7 @@ void main() {
           : answering(201, '', method, url, headers),
     );
 
-    expect([for (final a in asked) a.url.path], ['/one', '/two']);
+    expect([for (final a in requested) a.url.path], ['/one', '/two']);
     final out = requests.outcomeFromJson(taken.result);
     final stopped = out as StoppedPartway<List<WebResponse>>;
     expect(stopped.why, startsWith('request 2 of 3: 403'));
@@ -344,24 +361,21 @@ void main() {
     );
 
     expect(taken.proposed, EntryId.parse(proposal.hex));
-    expect({for (final a in asked) a.method}, {Method.post});
+    expect({for (final a in requested) a.method}, {Method.post});
     expect(
-      [for (final a in asked) '${a.url}'],
+      [for (final a in requested) '${a.url}'],
       [
         'https://chat.example/chats/1/messages',
         'https://chat.example/chats/1/messages',
       ],
     );
     expect(
-      {for (final a in asked) a.headers['authorization']},
+      {for (final a in requested) a.headers['authorization']},
       {'Bearer the-chat-secret'},
     );
     final out = post.outcomeFromJson(taken.result);
     expect(
-      [
-        for (final m in (out as Ran<List<PostedMessage>>).output)
-          '${(m as PostedUnderWebAddress).id}',
-      ],
+      [for (final m in (out as Ran<List<PostedMessage>>).output) m.id.value],
       ['msg-1', 'msg-2'],
     );
   });
@@ -381,6 +395,259 @@ void main() {
       expect(stopped.done, isNull);
     },
   );
+
+  test('takes leave to post a notice of a refusal, posts it once as its '
+      'account, and names the entry that asked for it', () async {
+    final trajectory = await writeTrajectory();
+    final asked = await write(
+      RefusalNoticeAsked.kind,
+      RefusalNoticeAsked(EntryId.parse('d5' * 32)!).encode(),
+      after: trajectory,
+    );
+    final notice = noticeForTests(EntryId.parse(asked.hex)!);
+    await write(Kind.flightDirectorDecisionOnAction, notice.toEntryBody());
+    final sent = <Uint8List>[];
+    final taken = await takeOne(
+      (method, url, headers, body, maxBytes) =>
+          answering(200, '{"ok":true,"ts":"17.1"}', method, url, headers),
+      sentBytes: sent.add,
+    );
+
+    expect(taken.proposed, EntryId.parse(asked.hex));
+    expect(requested.single.method, Method.post);
+    expect('${requested.single.url}', 'https://chat.example/api/post');
+    expect(requested.single.headers['authorization'], 'Bearer the-chat-secret');
+    expect(jsonDecode(utf8.decode(sent.single)), {
+      'channel': 'C1',
+      'text': noticeSentence,
+    });
+    final out = postOf(noticeSentence).outcomeFromJson(taken.result);
+    expect(
+      [for (final m in (out as Ran<List<PostedMessage>>).output) m.id.value],
+      ['17.1'],
+    );
+  });
+
+  group('a change to an answered card, over TLS to a site on this machine', () {
+    late TestCertificates certificates;
+    late HttpServer site;
+    late List<({String line, String? authorization, String body})> received;
+
+    /// What the site answers, or null to keep the driver waiting.
+    late ({int status, String body})? answer;
+
+    setUpAll(() async {
+      certificates = await TestCertificates.make('chat.example');
+    });
+    tearDownAll(() => certificates.delete());
+
+    setUp(() async {
+      received = [];
+      site = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain(certificates.leafCertificate)
+          ..usePrivateKey(certificates.leafKey),
+      );
+      site.listen((r) async {
+        received.add((
+          line: '${r.method} ${r.uri}',
+          authorization: r.headers.value('authorization'),
+          body: await utf8.decoder.bind(r).join(),
+        ));
+        if (answer case (:final status, :final body)) {
+          r.response
+            ..statusCode = status
+            ..write(body);
+          await r.response.close();
+        }
+      });
+    });
+    tearDown(() => site.close(force: true));
+
+    /// The driver's own [httpCall], finding chat.example at [site].
+    Future<HttpResult> toSite(OutgoingRequest request, int maxBytes) {
+      final url = request.url.replace(port: site.port);
+      return httpCall(
+        switch (request) {
+          OutgoingGet(:final authorization) => OutgoingGet(
+            url,
+            authorization: authorization,
+          ),
+          OutgoingChange(:final method, :final authorization, :final body) =>
+            OutgoingChange(
+              method,
+              url,
+              authorization: authorization,
+              body: body,
+            ),
+        },
+        maxBytes,
+        lookUp: (_) async => [InternetAddress.loopbackIPv4],
+        isNotPublic: (_) => false,
+        trusted: SecurityContext(withTrustedRoots: false)
+          ..setTrustedCertificates(certificates.caCertificate),
+      );
+    }
+
+    PreparingDriverUnitTakeLoop<WebActionToTake, WebOutput, HeldSuitFolders>
+    driverProcessOf(UnitRun run, {WritesEntry? write}) =>
+        takeLoopOfAllowedWebActions(
+          entries: WebRequestTakeEntries(run, me, (line) => fail(line)),
+          subscribe: reader.subscribe,
+          write: write ?? writer.write,
+          web: WebRequestSender(accounts, http: toSite),
+          onProblem: (p) => fail('$p'),
+        );
+
+    Future<Outcome<List<PostedMessage>>> firstOutcome() async {
+      final entry = await firstOf(Kind.outcomeOfProposedAction)
+          .timeout(const Duration(seconds: 10));
+      return changeCardAction.outcomeFromJson(
+        readOutcomeOfProposedAction(utf8.decode(entry.body))!.result,
+      );
+    }
+
+    /// The change allowed, taken and sent to a site that answers [status]
+    /// and [body]: the outcome its entry holds.
+    Future<Outcome<List<PostedMessage>>> changed(
+      CardChangeForTests as,
+      int status,
+      String body,
+    ) async {
+      answer = (status: status, body: body);
+      await allowed(changeCardAction, changeAs: as);
+      final driver = driverProcessOf(run);
+      final running = driver.run();
+      final outcome = await firstOutcome();
+      await driver.close();
+      await running;
+      return outcome;
+    }
+
+    void isDone(Outcome<List<PostedMessage>> outcome, CardChangeForTests as) =>
+        expect(
+          [for (final m in (outcome as Ran<List<PostedMessage>>).output) m.id],
+          [as.grant.changedMessage],
+        );
+
+    const put = CardChangeForTests.putToTheMessage;
+    const post = CardChangeForTests.postNamingTheMessage;
+
+    for (final (what, body) in [
+      ('its id', '{"id":"1712345678901"}'),
+      ('an empty body', ''),
+    ]) {
+      test('goes as a PUT to the message, and is done when a 200 gives '
+          '$what', () async {
+        isDone(await changed(put, 200, body), put);
+        final sent = received.single;
+        expect(sent.line, 'PUT /v3/activities/1712345678901');
+        expect(sent.authorization, 'Bearer the-chat-secret');
+        expect(sent.body, contains('Approved by Nick'));
+      });
+    }
+
+    test('may have been done when a PUT is answered with another message\'s '
+        'id', () async {
+      final outcome = await changed(put, 200, '{"id":"9"}');
+      expect(outcome, isA<StoppedPartway<List<PostedMessage>>>());
+    });
+
+    test('is not done when a PUT is refused with a 404', () async {
+      final outcome = await changed(put, 404, '{}');
+      expect((outcome as NothingRan).why, 'refused: 404');
+    });
+
+    test('goes as a POST naming the message in its body, and is done when '
+        'ok is true', () async {
+      isDone(
+        await changed(post, 200, '{"ok":true,"ts":"1712345678.000100"}'),
+        post,
+      );
+      expect(received.single.line, 'POST /api/chat.update');
+      expect(
+        jsonDecode(received.single.body),
+        containsPair('ts', '1712345678.000100'),
+      );
+    });
+
+    test('is not done when a 200 says ok is false for a reason the rule names '
+        'a refusal', () async {
+      final outcome = await changed(
+        post,
+        200,
+        '{"ok":false,"error":"channel_not_found"}',
+      );
+      expect((outcome as NothingRan).why, contains('channel_not_found'));
+    });
+
+    test('may have been done when a 200 says ok is false for any other '
+        'reason', () async {
+      final outcome = await changed(
+        post,
+        200,
+        '{"ok":false,"error":"internal_error"}',
+      );
+      final stopped = outcome as StoppedPartway<List<PostedMessage>>;
+      expect(stopped.why, contains('internal_error'));
+      expect(stopped.done, isNull);
+    });
+
+    for (final as in CardChangeForTests.values) {
+      test('is sent once, and recorded as maybe done, when the driver ends '
+          'before saying what a ${as.name} did', () async {
+        answer = (status: 200, body: '{"ok":true,"id":"1712345678901"}');
+        final proposal = await allowed(changeCardAction, changeAs: as);
+        // The first process sends the change and ends as it writes the
+        // outcome, which never reaches the logbook.
+        final writingOutcome = Completer<void>();
+        final lost = Completer<WriteResult>();
+        final first = driverProcessOf(
+          run,
+          write: (kind, body, {previous}) {
+            if (kind != Kind.outcomeOfProposedAction) {
+              return writer.write(kind, body, previous: previous);
+            }
+            writingOutcome.complete();
+            return lost.future;
+          },
+        );
+        final firstRunning = first.run();
+        await writingOutcome.future.timeout(const Duration(seconds: 10));
+        driverProcess.ended = true;
+
+        driverProcess = _DriverProcess();
+        final second = driverProcessOf(UnitRun.parse('f' * 32)!);
+        final secondRunning = second.run();
+        final outcome = await firstOutcome();
+        final stopped = outcome as StoppedPartway<List<PostedMessage>>;
+        expect(stopped.why, contains('it may have run'));
+        expect(stopped.done, isNull);
+        expect(received, hasLength(1));
+
+        await second.close();
+        await secondRunning;
+        final firstClosed = first.close();
+        lost.complete(NotTip(proposal));
+        await firstClosed;
+        await firstRunning;
+      });
+
+      test('sends the same request again when a ${as.name} is allowed '
+          'again', () async {
+        answer = (status: 200, body: '');
+        final sender = WebRequestSender(accounts, http: toSite);
+        for (var i = 0; i < 2; i++) {
+          final sending = as.grant.sending as PostSentAsWebRequests;
+          await PostToTake(EntryId.parse('d4' * 32)!, sending).carryOut(sender);
+        }
+        expect(received, hasLength(2));
+        expect(received.first, received.last);
+      });
+    }
+  });
 
   group('suit files, held from before the take', () {
     final suit = NumberedSuit.of(Agency.parse('ens')!, 2)!;
@@ -469,7 +736,7 @@ void main() {
           },
         );
         expect(put.outcomeFromJson(taken.result), isA<NothingRan>());
-        expect(asked, isEmpty);
+        expect(requested, isEmpty);
         expect(sent, isEmpty);
       },
     );
@@ -486,7 +753,7 @@ void main() {
       final out = toFile().outcomeFromJson(taken.result);
       expect(out, isA<NothingRan>());
       expect((out as NothingRan).why, contains('fetched folder'));
-      expect(asked, isEmpty);
+      expect(requested, isEmpty);
     });
   });
 }

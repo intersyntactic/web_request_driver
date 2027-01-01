@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.24.0
+
+- The body of a response refusing a request that changes something is no
+  longer logged. A site can repeat what it was sent, and an approval card's
+  buttons carry secrets. The log has the status and the reason at the
+  account's `refusedBecause` field, when that is a code word: letters,
+  digits, `_`, `-` and `.`, at most 48 of them. A GET's refusal is logged as
+  before.
+- `UnsuccessfulResponse.refusedBecause` is a `SiteReason`, so an outcome's
+  reason is such a code word or none, for a GET too: a longer one is dropped
+  whole, where before it was cut at 200 characters.
+- A post is taken as the web requests its grant is sent as:
+  `PostToTake.sending`, a `PostSentAsWebRequests`, replaces `granted`, and
+  `postInOrder` takes one. An approval card is a post like any other. A post
+  that is bodies for a conversation is logged and not taken.
+- A notice that something was refused is taken and posted as a post is, from
+  the flight director's `RefusalNoticePermission`. Its outcome names the
+  entry that asked for the notice, so `WebActionToTake.asked` replaces
+  `proposed`.
+- When a token is refused, its service's answer is no longer logged, nor its
+  `error` recorded as it came: the request carries the account's secret, and
+  an answer can repeat it. The log has the status, the error when it is one
+  OAuth 2 lists, and Microsoft's `error_codes`. The outcome has the status and
+  that error. Microsoft's explanation and trace id are no longer kept.
+- On the r5 versions, with driver names from is_driver_vocabulary ^0.1.0.
+
 ## 0.23.0
 
 - The driver takes its work from the logbook alone. Serving requests on a
